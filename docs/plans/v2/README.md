@@ -197,3 +197,21 @@ None of them conflicts with the v2 plans, because they describe v1 behaviour. Ea
 | Every report covers each section explicitly ("No ADR", "NOTICES: none") | 04, 12 |
 | Hook-enforced "agents never approve or merge PRs" | 00 guard (merge `never`) |
 | Question sheet for stakeholder answers | Questions stage above |
+
+## Amendment 2026-11-28 (4): D31–D41
+
+| Decision | Lands in |
+|---|---|
+| D31 always up to date (fetch and fast-forward before every task, unit, audit and review; never rebase or reset automatically) | 00 (task start and the guard), 03 (each runner unit) |
+| D32 trail enforced, plus a repeated PATH warning and fix | 00 |
+| D33 classifier precision and eval set, D34 nudge noise | 00 |
+| D35 `saw decide`, D36 citations | 04 |
+| D37 `.gitattributes`, D39 docs lane, D40 branch types in sync | 00 |
+| D38 CI on `release/**` | 12 |
+| D41 context discipline | 03 |
+
+Plan 00 acceptance additions:
+- Starting a task on a branch that is behind fast-forwards it first.
+- A raw `grep` on source before any trail call is denied.
+- With trail off PATH, every prompt shows the fix.
+- Asking a question opens no task.

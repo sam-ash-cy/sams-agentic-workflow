@@ -79,3 +79,19 @@ Further decisions, from the [v1.0.4 audit](../plans/v2/AUDIT-v1.0.4.md):
 | D28 | Model pairing (replaces the first D28) | By tier, set through `models.roles.implementer` and `models.roles.reviewer`. Trivial and standard: Sonnet implements, Opus reviews. Complex: Opus implements, Opus reviews in a fresh context. Critical: Opus implements, Opus reviews plus a Sonnet second opinion. The stronger model goes wherever mistakes cost most |
 | D29 | Pilot | saw itself is the pilot repo for budget defaults (D21) and the v1-vs-v2 comparison (D24) |
 | D30 | Question sheet | `docs/questions/QUESTIONS.md` in the repo by default; publishing a private page is opt-in |
+
+## Amendment 2026-11-28 (4): lessons from the planning session (D31–D41)
+
+| # | Decision | Choice |
+|---|---|---|
+| D31 | Freshness | **Always bring the local branch up to date before any work.** At task start, and before each audit, plan, implementation unit or review: `git fetch`, then fast-forward the current branch (and the base) when the tree is clean. Planning and audits read from `origin/<base>`. If a fast-forward isn't possible (diverged, or a dirty tree), the unit stops as `blocked` with one question. It never rebases or resets on its own |
+| D32 | Trail/graft enforced | `features.trail = true` and hard by default. Code is located with trail first, and guard denies raw `grep`/`rg`/`cat`/`sed -n` on indexed source until a trail call has run in that task (non-code files are exempt). If `trail` isn't on PATH for the session, its subagents or headless runs, every prompt shows a warning with the exact fix (install command and PATH entry) until it is fixed; `saw doctor --fix` adds the PATH entry and runs `trail build` when the index is stale. Briefs to subagents and runners always carry "use trail first" plus the resolved trail path |
+| D33 | Classifier precision | Questions, plan-mode prompts and pure conversation never open a task. A labelled prompt eval set (≥50 prompts) must pass before each beta |
+| D34 | Nudge noise | Each nudge shows once per session. Recommendations need a higher relevance score and stay silent on questions. The trail warning (D32) is the exception and repeats |
+| D35 | Decisions | `saw decide "<title>" --choice "…" [--supersedes Dn]` appends a numbered row to the right ADR and marks the superseded one |
+| D36 | Citations | `docs.cite_sources = "ask"`: external projects aren't named in committed docs without the owner's approval |
+| D37 | Line endings | The project template ships `.gitattributes` (`* text=auto eol=lf`) |
+| D38 | CI triggers | Generated CI runs on pushes and on PRs into the base and `release/**` |
+| D39 | Docs lane | Docs-only changes run a link check and a markdown lint. The security review is skipped only when no config, CI or code changed, and the report says so |
+| D40 | Branch types in sync | `saw sync` writes `branch.types` into the global instructions fragment, so the guard and the instructions can't disagree |
+| D41 | Context discipline | Large writing or research goes to subagents early. The orchestrator delegates before 70% context and hands off at 85% |
