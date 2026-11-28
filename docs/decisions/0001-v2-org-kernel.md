@@ -1,6 +1,6 @@
 # ADR 0001: saw 2.0 is built on an org kernel with pluggable runners
 
-- Status: **proposed** (awaiting owner approval)
+- Status: **accepted** (owner, 2026-11-28)
 - Date: 2026-11-12
 - Supersedes: nothing. First recorded decision.
 
@@ -70,3 +70,12 @@ Further decisions, from the [v1.0.4 audit](../plans/v2/AUDIT-v1.0.4.md):
 | D24 | Success metrics | `saw eval --ab` v1 vs v2 on: owner prompts per merged PR, owner minutes per PR, defects caught before merge, USD per PR. 2.0.0 ships only if prompts and minutes go down and the defect catch rate doesn't |
 | D25 | Solo repos | `repo.solo = true` (detected: one collaborator): the owner's approval counts, and the ruleset still requires a PR plus passing checks for agent pushes |
 | D26 | Questions | A first-class **questions** stage (see the v2 README). Every stage batches its questions with a recommended answer each; long-running or multi-person questions go to a question sheet |
+
+## Amendment 2026-11-28 (3): round 2 decisions
+
+| # | Decision | Choice |
+|---|---|---|
+| D27 | Status | ADR 0001 (with its amendments) and ADR 0002 accepted |
+| D28 | Model pairing | Implementer: Opus. Reviewers: Sonnet. The security review on critical-tier tasks runs on Opus |
+| D29 | Pilot | saw itself is the pilot repo for budget defaults (D21) and the v1-vs-v2 comparison (D24) |
+| D30 | Question sheet | `docs/questions/QUESTIONS.md` in the repo by default; publishing a private page is opt-in |

@@ -1,6 +1,6 @@
 # saw 2.0.0 — the workflow as an organisation
 
-Status: **draft, awaiting owner approval.** Nothing here is implemented. Branch: `release/v2.0.0`.
+Status: **accepted (owner, 2026-11-28).** Implementation starts with plan 00. Branch: `release/v2.0.0`.
 
 ## Goal
 

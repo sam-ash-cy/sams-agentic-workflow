@@ -1,6 +1,6 @@
 # ADR 0002: reviews count only when a reviewer subagent signs them
 
-- Status: **proposed** (awaiting owner approval)
+- Status: **accepted** (owner, 2026-11-28)
 - Date: 2026-11-28
 - Related: [ADR 0001](0001-v2-org-kernel.md), [plan 00](../plans/v2/00-automation-baseline.md)
 
