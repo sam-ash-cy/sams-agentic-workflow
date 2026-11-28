@@ -1,4 +1,4 @@
-# Plan 01 — Org kernel (2.0.0-beta.1)
+# Plan 01 — Org kernel (2.0.0-beta.2)
 
 **Goal:** the data model and enforcement base everything else stands on. No agents run yet.
 **Depends on:** nothing. **Tier:** critical (touches guard and autonomy).

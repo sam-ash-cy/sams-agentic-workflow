@@ -41,3 +41,19 @@ Option 2, with a file-backed protocol and runner adapters.
 ## Not decided here
 
 Bus transport for cloud sync, the pack trust model, and worker authentication. Each is an open question in its plan and gets its own ADR.
+
+## Amendment 2026-11-28: automation-first overhaul (proposed)
+
+Further decisions, from the [v1.0.4 audit](../plans/v2/AUDIT-v1.0.4.md):
+
+| # | Decision | Choice |
+|---|---|---|
+| D10 | Defaults | `automation = "auto"`: features and hard modes on by default; any layer can opt in; committed layers only tighten |
+| D11 | Kernels | global → org (= business) → project → local → feature (work-item overrides) |
+| D12 | Reviews | Signed by reviewer subagents ([ADR 0002](0002-subagent-signed-reviews.md)); the guard on commit and push is the backstop |
+| D13 | Branches | Conventional Branch v1.1 plus `plan/`, enforced by guard; base auto-detected |
+| D14 | Autonomy | Commit and push to feature branches are automatic; asking before a PR is the default; merge, deploy and publish are never automatic |
+| D15 | Orchestration | `saw org run`, dependency-ordered waves, `orchestrator.max_parallel = 3`; it reuses autopilot's queue, dependency and stacking code |
+| D16 | PM | GitHub Issues + Projects by default, Linear through MCP as an option |
+| D17 | CI | Generated from ADR stack facts, checked for drift; a repo is offered when none exists ([plan 12](../plans/v2/12-ci-repo-and-pr-reviewers.md)) |
+| D18 | Scope cleanup | Personal features move to mods; overlapping toggles merge; split, review_session and the implementer agent are removed |

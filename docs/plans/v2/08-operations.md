@@ -1,4 +1,4 @@
-# Plan 08 — Operations: after release (2.0.0-beta.8)
+# Plan 08 — Operations: after release (2.0.0-beta.9)
 
 **Goal:** the team keeps looking after what it shipped: triage, dependencies, incidents, upkeep.
 **Depends on:** 04, 05, 07. **Tier:** complex. Incident and deploy paths are critical.

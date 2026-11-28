@@ -1,4 +1,4 @@
-# Plan 10 — One-click setup and customisation (2.0.0-beta.10)
+# Plan 10 — One-click setup and customisation (2.0.0-beta.11)
 
 **Goal:** anyone goes from nothing to a working team for their business, project or feature in one command or one click, then changes anything without reading docs.
 **Depends on:** 06, 09. **Tier:** complex.

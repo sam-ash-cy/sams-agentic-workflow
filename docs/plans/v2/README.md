@@ -111,3 +111,50 @@ Tests run with `bun run test` from the repo root. Never `bun test` inside `cli/`
 - **No secrets in files.** Connectors read credentials from the environment.
 - **Bun only.** No new runtime dependency without asking.
 - **v1 must keep passing.** With `org.enabled = false`, and with it on and no role set, the v1 suite and evals are unchanged.
+
+## Amendment 2026-11-28: automation first
+
+The [v1.0.4 audit](AUDIT-v1.0.4.md) scored saw 3/10, because most behaviour is advisory. Two new plans land around the original ones, and ADR 0001 gains D10–D18.
+
+| Beta | Plan | Delivers |
+|---|---|---|
+| beta.1 | [00 Automation baseline](00-automation-baseline.md) | Auto profile, the prompt opens a task, signed subagent reviews, branch rules, auto commit and push, gitignore, feature cleanup |
+| beta.2–beta.11 | 01–10 | As in the table above, shifted by one |
+| beta.12 | [12 CI, repo setup, PR reviewers](12-ci-repo-and-pr-reviewers.md) | CI from the architecture, repo creation offered, optional free PR reviewers. Can start after 04 |
+| rc.1 | 11 | As above |
+
+Changes to existing plans, to apply when each plan's task starts:
+- **01:** add the `feature` layer under `local` and the `org` alias for `business`. Branch rules now live in plan 00.
+- **02:** the board syncs to a PM adapter: GitHub Issues (Epic issue type, sub-issues, `--blocked-by`, needs gh ≥ 2.94) plus a Project; Linear through MCP. Status is posted on every stage change.
+- **03:** `saw org run` launches `claude -p -w <unit> --permission-mode auto --allowedTools … --permission-prompts none --max-turns --max-budget-usd --output-format json` (never `--bare`). Waves come from dependency fields; units that share files, contracts or tables go in different waves; the cap defaults to 3. It replaces `saw split` and autopilot and reuses their queue code. Desktop users get one Start per batch.
+- **04:** a background planner works in its own worktree. It writes a MADR 4 ADR for hard-to-reverse or cross-cutting decisions and a feature spec otherwise, plus a done contract. `arch-reviewer` decides worth doing, revise or drop. On a new project an architecture interview runs automatically and writes the stack facts plan 12 reads. In-session reviewers are chosen by risk.
+- **05:** the Linear backend for the PM adapter.
+- **10:** `saw setup` runs the architecture interview, the repo offer and `saw ci apply`.
+- **11:** an eval proves reviews and commits happen with no user prompt; `saw migrate` rewrites removed and merged keys.
+
+### Conflicts resolved by this amendment (later rules win)
+
+| Existing text | Now |
+|---|---|
+| ADR 0001 D4 "gated by default"; plan 10 `gated` as the default answer | Superseded by D10/D14: the default is `automation = "auto"` (plan 10's `trusted`). Outward actions (PR, merge, deploy, publish, send, spend, delete) still ask |
+| Plan 03 "autopilot becomes a thin preset" | Autopilot's launch, queue, dependency and stacking code moves into the dispatcher and runners. The `saw autopilot` command and the `autopilot.*` keys are removed, and `saw migrate` maps them to `saw org run` and `orchestrator.*` |
+| Plan 03 / autopilot stacking on a dependency's branch | The owner's rule is to always branch from the base. `orchestrator.stack = false` by default: a dependent unit waits for its dependency's wave to merge. Stacking is opt-in |
+| Plan 04 `implementer` "existing agent, now a role" | The `agents/implementer.md` subagent is removed. `implementer` stays a role, run by the `worktree` session runner |
+| Plan 07 remote runners open a draft PR | Remote runners push the branch and post a `handoff`. The PR is opened only after the owner says yes, so unattended runs queue the PR request for the orchestrator to ask about |
+| Plan 07 `[cloud] max_parallel` | Defaults to `orchestrator.max_parallel` (3); set it only to differ |
+| Plan 01 layers `default → global → business → project → local` | Add `feature` (work-item overrides) after `local`; `org` is an alias for `business` |
+| Existing `saw profile` presets (`profiles.ts`) | Kept. The new key is `automation`, not `profile`, so the two don't clash |
+| Every action "pinned to a SHA", in plan 12 and in the current `saw.yml` | Unchanged |
+
+### Gaps filled
+- **Simplified skills (plan 00):** reviewers share one `review` skill with code and security sections (the OWASP 2025 checklist plus the Cloudflare-style audit steps). The router keeps one skill. `task_skills`, `docs_step` and `grilling` become pipeline stages. Other skills move to mods with their features.
+- **Reviews at every stage:** plan (arch-reviewer), ADR or spec (arch-reviewer checks it against the done contract), unit (code, security, scope, data), batch (integration), CI (plan 12), and optional external PR reviewers (plan 12).
+- **Questions:** each stage batches its open questions into one ask. Headless units end as `blocked` and the orchestrator asks once.
+
+### Existing v1 docs these changes affect (checked on origin/main, 2026-11-28)
+None of them conflicts with the v2 plans, because they describe v1 behaviour. Each beta updates the ones it touches (cross-cutting rule 7):
+- `README.md`, `docs/STARTUP.md`: default behaviour (auto), setup flow, the repo offer → plans 00, 10 and 12.
+- `docs/FEATURES.md`, `docs/COMMANDS.md`: the `automation`, `branch.*`, `orchestrator.*`, `ci.*`, `pm.*` and `reviewers.*` keys; removed `split`, `autopilot` and `review_session`; merged toggles → plans 00, 03 and 12.
+- `skills/router`, `skills/saw-settings`, `skills/workflow-setup`: task opens automatically, new keys, setup steps → plans 00 and 10.
+- `agents/implementer.md`: removed in plan 03. `skills/about-me` and `templates/about-me.md` move to a mod in plan 00.
+- `docs/plans/config-matrix-report.md`: a v1 test record. Re-run it at rc.1 against the v2 keys; leave it as it is until then.

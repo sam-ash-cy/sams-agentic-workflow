@@ -1,4 +1,4 @@
-# Plan 02 — Bus and board (2.0.0-beta.2)
+# Plan 02 — Bus and board (2.0.0-beta.3)
 
 **Goal:** agents and humans can exchange messages and track work, durably, with no agent running.
 **Depends on:** 01. **Tier:** complex.
