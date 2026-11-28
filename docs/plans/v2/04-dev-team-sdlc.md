@@ -1,4 +1,4 @@
-# Plan 04 — Dev team and SDLC process (2.0.0-beta.4)
+# Plan 04 — Dev team and SDLC process (2.0.0-beta.5)
 
 **Goal:** a goal typed in one line is carried from discovery to a draft PR by a team of roles, with a human at the gates.
 **Depends on:** 03. **Tier:** complex.

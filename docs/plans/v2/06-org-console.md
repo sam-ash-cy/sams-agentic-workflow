@@ -1,4 +1,4 @@
-# Plan 06 — Org Console (2.0.0-beta.6)
+# Plan 06 — Org Console (2.0.0-beta.7)
 
 **Goal:** see and manage the whole organisation in the Claude Code pane or a browser. Every control is one click.
 **Depends on:** 02, 05. Fuller with 03. **Tier:** complex, design playbook.

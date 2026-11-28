@@ -1,4 +1,4 @@
-# Plan 07 — Cloud and self-hosted runners (2.0.0-beta.7)
+# Plan 07 — Cloud and self-hosted runners (2.0.0-beta.8)
 
 **Goal:** the org keeps working with your laptop closed. Each role picks where it runs.
 **Depends on:** 03, and 02's `git` transport. **Tier:** critical (credentials, remote execution, CI).

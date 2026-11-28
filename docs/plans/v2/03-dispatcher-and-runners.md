@@ -1,4 +1,4 @@
-# Plan 03 — Dispatcher and local runners (2.0.0-beta.3)
+# Plan 03 — Dispatcher and local runners (2.0.0-beta.4)
 
 **Goal:** work on the board gets picked up and done by the right role, locally.
 **Depends on:** 02. **Tier:** complex.

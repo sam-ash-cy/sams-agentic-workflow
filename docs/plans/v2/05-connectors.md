@@ -1,4 +1,4 @@
-# Plan 05 — Connectors (2.0.0-beta.5)
+# Plan 05 — Connectors (2.0.0-beta.6)
 
 **Goal:** any agent can be given any of thousands of external tools in one command, pinned and scoped.
 **Depends on:** 01. Can run in parallel with 02–04. **Tier:** critical (credentials, external reach).

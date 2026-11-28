@@ -1,4 +1,4 @@
-# Plan 09 — Business scope and business teams (2.0.0-beta.9)
+# Plan 09 — Business scope and business teams (2.0.0-beta.10)
 
 **Goal:** run a whole business as an organisation of agents: several projects, and the teams around them.
 **Depends on:** 04, 05. **Tier:** critical (outward communication, money, personal data).

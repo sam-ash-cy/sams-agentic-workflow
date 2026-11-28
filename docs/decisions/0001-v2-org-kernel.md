@@ -1,6 +1,6 @@
 # ADR 0001: saw 2.0 is built on an org kernel with pluggable runners
 
-- Status: **proposed** (awaiting owner approval)
+- Status: **accepted** (owner, 2026-11-28)
 - Date: 2026-11-12
 - Supersedes: nothing. First recorded decision.
 
@@ -41,3 +41,57 @@ Option 2, with a file-backed protocol and runner adapters.
 ## Not decided here
 
 Bus transport for cloud sync, the pack trust model, and worker authentication. Each is an open question in its plan and gets its own ADR.
+
+## Amendment 2026-11-28: automation-first overhaul (proposed)
+
+Further decisions, from the [v1.0.4 audit](../plans/v2/AUDIT-v1.0.4.md):
+
+| # | Decision | Choice |
+|---|---|---|
+| D10 | Defaults | `automation = "auto"`: features and hard modes on by default; any layer can opt in; committed layers only tighten |
+| D11 | Kernels | global → org (= business) → project → local → feature (work-item overrides) |
+| D12 | Reviews | Signed by reviewer subagents ([ADR 0002](0002-subagent-signed-reviews.md)); the guard on commit and push is the backstop |
+| D13 | Branches | Conventional Branch v1.1 plus `plan/`, enforced by guard; base auto-detected |
+| D14 | Autonomy | Commit and push to feature branches are automatic; asking before a PR is the default; merge, deploy and publish are never automatic |
+| D15 | Orchestration | `saw org run`, dependency-ordered waves, `orchestrator.max_parallel = 3`; it reuses autopilot's queue, dependency and stacking code |
+| D16 | PM | GitHub Issues + Projects by default, Linear through MCP as an option |
+| D17 | CI | Generated from ADR stack facts, checked for drift; a repo is offered when none exists ([plan 12](../plans/v2/12-ci-repo-and-pr-reviewers.md)) |
+| D18 | Scope cleanup | Personal features move to mods; overlapping toggles merge; split, review_session and the implementer agent are removed |
+
+## Amendment 2026-11-28 (2): grilling decisions (owner accepted all recommendations)
+
+| # | Decision | Choice |
+|---|---|---|
+| D19 | 2.0.0 scope | **The core loop only:** plans 00, 01–04 and 12. Plans 05–11 (connectors, console, cloud runners, ops, business, setup, migration) ship in 2.x. Plan 11's migration and eval parts needed for 2.0.0 move into 00 and 04 |
+| D20 | Trivial tier | No planner, ADR or plan review. One code-reviewer pass with a security section, then automatic commit and push. The full pipeline starts at standard |
+| D21 | Cost caps | Per-task caps by tier, plus a daily USD cap per project (`budgets.task.<tier>`, `budgets.daily_usd`). Hitting a cap ends the unit as `blocked` with one question to the owner. Defaults are set from a pilot run before rc |
+| D22 | Reviewer model | Reviewers run on a different model tier from the implementer (`models.roles.reviewer`), to reduce self-confirmation |
+| D23 | Native features | saw wraps Claude Code's native features (auto mode, worktrees, background subagents, agent teams, the official code-review plugin) and adds enforcement and records around them; it does not rebuild them |
+| D24 | Success metrics | `saw eval --ab` v1 vs v2 on: owner prompts per merged PR, owner minutes per PR, defects caught before merge, USD per PR. 2.0.0 ships only if prompts and minutes go down and the defect catch rate doesn't |
+| D25 | Solo repos | `repo.solo = true` (detected: one collaborator): the owner's approval counts, and the ruleset still requires a PR plus passing checks for agent pushes |
+| D26 | Questions | A first-class **questions** stage (see the v2 README). Every stage batches its questions with a recommended answer each; long-running or multi-person questions go to a question sheet |
+
+## Amendment 2026-11-28 (3): round 2 decisions
+
+| # | Decision | Choice |
+|---|---|---|
+| D27 | Status | ADR 0001 (with its amendments) and ADR 0002 accepted |
+| D28 | Model pairing (replaces the first D28) | By tier, set through `models.roles.implementer` and `models.roles.reviewer`. Trivial and standard: Sonnet implements, Opus reviews. Complex: Opus implements, Opus reviews in a fresh context. Critical: Opus implements, Opus reviews plus a Sonnet second opinion. The stronger model goes wherever mistakes cost most |
+| D29 | Pilot | saw itself is the pilot repo for budget defaults (D21) and the v1-vs-v2 comparison (D24) |
+| D30 | Question sheet | `docs/questions/QUESTIONS.md` in the repo by default; publishing a private page is opt-in |
+
+## Amendment 2026-11-28 (4): lessons from the planning session (D31–D41)
+
+| # | Decision | Choice |
+|---|---|---|
+| D31 | Freshness | **Always bring the local branch up to date before any work.** At task start, and before each audit, plan, implementation unit or review: `git fetch`, then fast-forward the current branch (and the base) when the tree is clean. Planning and audits read from `origin/<base>`. If a fast-forward isn't possible (diverged, or a dirty tree), the unit stops as `blocked` with one question. It never rebases or resets on its own |
+| D32 | Trail/graft enforced | `features.trail = true` and hard by default. Code is located with trail first, and guard denies raw `grep`/`rg`/`cat`/`sed -n` on indexed source until a trail call has run in that task (non-code files are exempt). If `trail` isn't on PATH for the session, its subagents or headless runs, every prompt shows a warning with the exact fix (install command and PATH entry) until it is fixed; `saw doctor --fix` adds the PATH entry and runs `trail build` when the index is stale. Briefs to subagents and runners always carry "use trail first" plus the resolved trail path |
+| D33 | Classifier precision | Questions, plan-mode prompts and pure conversation never open a task. A labelled prompt eval set (≥50 prompts) must pass before each beta |
+| D34 | Nudge noise | Each nudge shows once per session. Recommendations need a higher relevance score and stay silent on questions. The trail warning (D32) is the exception and repeats |
+| D35 | Decisions | `saw decide "<title>" --choice "…" [--supersedes Dn]` appends a numbered row to the right ADR and marks the superseded one |
+| D36 | Citations | `docs.cite_sources = "ask"`: external projects aren't named in committed docs without the owner's approval |
+| D37 | Line endings | The project template ships `.gitattributes` (`* text=auto eol=lf`) |
+| D38 | CI triggers | Generated CI runs on pushes and on PRs into the base and `release/**` |
+| D39 | Docs lane | Docs-only changes run a link check and a markdown lint. The security review is skipped only when no config, CI or code changed, and the report says so |
+| D40 | Branch types in sync | `saw sync` writes `branch.types` into the global instructions fragment, so the guard and the instructions can't disagree |
+| D41 | Context discipline | Large writing or research goes to subagents early. The orchestrator delegates before 70% context and hands off at 85% |
