@@ -57,3 +57,16 @@ Further decisions, from the [v1.0.4 audit](../plans/v2/AUDIT-v1.0.4.md):
 | D16 | PM | GitHub Issues + Projects by default, Linear through MCP as an option |
 | D17 | CI | Generated from ADR stack facts, checked for drift; a repo is offered when none exists ([plan 12](../plans/v2/12-ci-repo-and-pr-reviewers.md)) |
 | D18 | Scope cleanup | Personal features move to mods; overlapping toggles merge; split, review_session and the implementer agent are removed |
+
+## Amendment 2026-11-28 (2): grilling decisions (owner accepted all recommendations)
+
+| # | Decision | Choice |
+|---|---|---|
+| D19 | 2.0.0 scope | **The core loop only:** plans 00, 01–04 and 12. Plans 05–11 (connectors, console, cloud runners, ops, business, setup, migration) ship in 2.x. Plan 11's migration and eval parts needed for 2.0.0 move into 00 and 04 |
+| D20 | Trivial tier | No planner, ADR or plan review. One code-reviewer pass with a security section, then automatic commit and push. The full pipeline starts at standard |
+| D21 | Cost caps | Per-task caps by tier, plus a daily USD cap per project (`budgets.task.<tier>`, `budgets.daily_usd`). Hitting a cap ends the unit as `blocked` with one question to the owner. Defaults are set from a pilot run before rc |
+| D22 | Reviewer model | Reviewers run on a different model tier from the implementer (`models.roles.reviewer`), to reduce self-confirmation |
+| D23 | Native features | saw wraps Claude Code's native features (auto mode, worktrees, background subagents, agent teams, the official code-review plugin) and adds enforcement and records around them; it does not rebuild them |
+| D24 | Success metrics | `saw eval --ab` v1 vs v2 on: owner prompts per merged PR, owner minutes per PR, defects caught before merge, USD per PR. 2.0.0 ships only if prompts and minutes go down and the defect catch rate doesn't |
+| D25 | Solo repos | `repo.solo = true` (detected: one collaborator): the owner's approval counts, and the ruleset still requires a PR plus passing checks for agent pushes |
+| D26 | Questions | A first-class **questions** stage (see the v2 README). Every stage batches its questions with a recommended answer each; long-running or multi-person questions go to a question sheet |

@@ -18,7 +18,7 @@
 - `routing-guard` also denies write-shaped Bash (`>`, `tee`, `sed -i`, `mv`, `rm`, `git apply`) when no task is open.
 
 ### Reviews are signed by subagents
-- **Reviewers:**
+- **Reviewers** (plus `port-reviewer` when the spec names a source repo):
   - `code-reviewer` and `security-reviewer`: always.
   - `scope-reviewer` (new): checks the diff against the spec's scope.
   - `data-reviewer` (new): runs when migrations, data access or auth paths change.

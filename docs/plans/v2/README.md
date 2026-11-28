@@ -158,3 +158,42 @@ None of them conflicts with the v2 plans, because they describe v1 behaviour. Ea
 - `skills/router`, `skills/saw-settings`, `skills/workflow-setup`: task opens automatically, new keys, setup steps → plans 00 and 10.
 - `agents/implementer.md`: removed in plan 03. `skills/about-me` and `templates/about-me.md` move to a mod in plan 00.
 - `docs/plans/config-matrix-report.md`: a v1 test record. Re-run it at rc.1 against the v2 keys; leave it as it is until then.
+
+## Amendment 2026-11-28 (2): grilling decisions D19–D26
+
+**2.0.0 = the core loop:** betas 00 → 01 → 02 → 03 → 04 → 12, then rc.1. Plans 05–11 become 2.1+ (05 connectors is still the Linear path, so Linear is 2.1). Pulled forward into 2.0.0: `saw migrate` for removed and merged keys (into 00) and the "reviews and commits with no prompt" eval (into 04).
+
+**Trivial tier (00/04):** no plan, ADR or arch review. One code-reviewer pass with a security section, then commit and push.
+
+**Budgets (00):** `budgets.task.trivial|standard|complex|critical` and `budgets.daily_usd`, passed to runners as `--max-budget-usd` and `--max-turns`. Hitting a cap ends the unit as `blocked` with one question.
+
+**Reviewer model (00):** `models.roles.reviewer` defaults to a different tier from `models.roles.implementer`.
+
+**Wrap native features (03/04):** the dispatcher uses `claude -p -w`, background subagents and auto mode. The code-review reviewer may delegate to the official code-review plugin when it is installed. saw adds selection, signing and gates.
+
+**Metrics (04 eval):** v1 vs v2 on owner prompts per merged PR, owner minutes per PR, defects caught before merge, and USD per PR. The release gate needs prompts and minutes to go down and defects caught not to fall.
+
+**Solo repos (12):** `repo.solo` is detected when there is one collaborator. The owner's own approval satisfies the ruleset, and the PR plus required checks are still enforced.
+
+### Questions stage (D26)
+- **Format:** every stage ends its asking in one batch. Each question is numbered, carries a recommended answer, and is grouped as a design tree (the grilling skill's rounds: ask only questions whose prerequisites are settled). In a live session it is one AskUserQuestion with the recommendation first. Headless, it is written to `handoff.json`, the unit ends as `blocked`, and the orchestrator asks once.
+- **Architecture interview (new projects, 04/10):** grilling rounds whose answers write the project's first ADRs and the `stack:` facts that plan 12 reads.
+- **Question sheet:** questions that need other people or more time go to `docs/questions/QUESTIONS.md`. It can optionally be published as a private page where named people answer, and the answers sync back on a `docs/` branch. Open questions block only the stages that depend on them.
+- **Pause conditions:** each plan's pause conditions are asked through this stage, never guessed.
+
+### Patterns adopted from a reference ticket-to-PR workflow (ideas only, no code copied)
+
+| Idea | Where |
+|---|---|
+| Read-only reviewers given the diff and plan | 00, ADR 0002 |
+| Reviewers picked from facts (always / if migrations or auth / if ported), and the report says which were skipped and why | 00 |
+| `scope-reviewer` (diff vs declared scope; "do not touch" violations first) and `data-reviewer` | 00 |
+| `port-reviewer` when the spec names a source repo: each file marked verbatim, reworked or dropped | 00 (conditional reviewer) |
+| Plan as a contract: scope, blast radius, acceptance checks, risk flags, test strategy, docs to update, "ADR needed?" | the spec / done contract in 04 |
+| Waves split by shared files, contracts, tables or types | 03 |
+| Agent-readiness score per issue, plus a stale-description check (ticket vs code) before dispatch | 04 planner |
+| Out-of-scope findings logged under `NOTICES`, never fixed silently | 04 implementer |
+| CI fix cap of 3, with test-weakening shortcuts banned | 12 |
+| Every report covers each section explicitly ("No ADR", "NOTICES: none") | 04, 12 |
+| Hook-enforced "agents never approve or merge PRs" | 00 guard (merge `never`) |
+| Question sheet for stakeholder answers | Questions stage above |
