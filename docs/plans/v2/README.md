@@ -167,7 +167,7 @@ None of them conflicts with the v2 plans, because they describe v1 behaviour. Ea
 
 **Budgets (00):** `budgets.task.trivial|standard|complex|critical` and `budgets.daily_usd`, passed to runners as `--max-budget-usd` and `--max-turns`. Hitting a cap ends the unit as `blocked` with one question.
 
-**Reviewer model (00):** `models.roles.reviewer` defaults to a different tier from `models.roles.implementer`.
+**Reviewer model (00):** models are paired by tier, per D28: trivial and standard use Sonnet to implement and Opus to review; complex uses Opus for both, the review in a fresh context; critical adds a Sonnet second opinion.
 
 **Wrap native features (03/04):** the dispatcher uses `claude -p -w`, background subagents and auto mode. The code-review reviewer may delegate to the official code-review plugin when it is installed. saw adds selection, signing and gates.
 

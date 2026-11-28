@@ -76,6 +76,6 @@ Further decisions, from the [v1.0.4 audit](../plans/v2/AUDIT-v1.0.4.md):
 | # | Decision | Choice |
 |---|---|---|
 | D27 | Status | ADR 0001 (with its amendments) and ADR 0002 accepted |
-| D28 | Model pairing | Implementer: Opus. Reviewers: Sonnet. The security review on critical-tier tasks runs on Opus |
+| D28 | Model pairing (replaces the first D28) | By tier, set through `models.roles.implementer` and `models.roles.reviewer`. Trivial and standard: Sonnet implements, Opus reviews. Complex: Opus implements, Opus reviews in a fresh context. Critical: Opus implements, Opus reviews plus a Sonnet second opinion. The stronger model goes wherever mistakes cost most |
 | D29 | Pilot | saw itself is the pilot repo for budget defaults (D21) and the v1-vs-v2 comparison (D24) |
 | D30 | Question sheet | `docs/questions/QUESTIONS.md` in the repo by default; publishing a private page is opt-in |
