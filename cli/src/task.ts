@@ -12,7 +12,7 @@ import { statePath as sessionFile } from "./session-state";
 import { advisorModel } from "./skills";
 import { branchSettings } from "./branch";
 import { readReviews, reportVerdict, reviewBudget, signatureValid, type ReviewSettings } from "./review-session";
-import { maxReviewRounds, REVIEW_CHECKS, REVIEWER_CHECKS, reviewerAdvice, reviewersToRun, reviewRounds, runningReviewers, waivedReviews, selectReviewers, signedMode, signedVerdict, type Reviewers } from "./signed-review";
+import { DATA, maxReviewRounds, REVIEW_CHECKS, REVIEWER_CHECKS, reviewerAdvice, reviewersToRun, reviewRounds, runningReviewers, waivedReviews, selectReviewers, SENSITIVE, signedMode, signedVerdict, type Reviewers } from "./signed-review";
 
 export const TIERS = ["trivial", "standard", "complex", "critical"] as const;
 export const PHASES = ["plan", "implement", "review"] as const;
@@ -409,8 +409,72 @@ export interface Status {
   reviewers?: Reviewers;
   // verify.max_review_rounds reached without a pass: no longer held by saw; the owner decides at commit.
   capped?: string[];
-  // Reviews the owner waived for this task (saw task waive), with their reason.
+  // Checks the owner waived for this task (saw task waive), with their reason.
   overridden?: { check: string; reason: string }[];
+  // verify.low_risk: why the tier's checks were skipped (only verify.low_risk.run is owed).
+  lowRisk?: string;
+}
+
+interface LowRisk {
+  paths?: string[];
+  exclude?: string[];
+  run?: string[];
+  trivial_max_lines?: number;
+}
+const lowRiskSettings = (config: Table): LowRisk => ((config.verify ?? {}) as { low_risk?: LowRisk }).low_risk ?? {};
+const globs = (list: unknown): InstanceType<typeof Bun.Glob>[] => (Array.isArray(list) ? list : []).filter((g) => typeof g === "string" && g).map((g) => new Bun.Glob(g));
+
+// Only judged from the repository's top: from a sub-project, untracked files elsewhere
+// in the repository would go unseen.
+export const atRepoTop = (cwd: string): boolean => {
+  const top = repoTop(cwd);
+  return !top || canonical(top) === canonical(cwd);
+};
+
+// The open task's low-risk reason, over its diff plus every change no Verified task
+// covers, so code left dirty before the task started still keeps it gated.
+function taskLowRisk(cwd: string, config: Table, task: Task): string | undefined {
+  const diff = taskDiff(cwd, task);
+  if (!diff || !atRepoTop(cwd)) return undefined;
+  // Files it can't measure count 0 lines, which the trivial rule rejects: changes from
+  // before the task, and untracked files (binaries, large or past the read cap).
+  const all = new Map(diff);
+  for (const p of unverifiedChanges(cwd)) if (!all.has(p)) all.set(p, 0);
+  for (const p of (git(cwd, ["ls-files", "--others", "--exclude-standard"]) ?? "").split("\n").filter(Boolean)) if (all.has(p)) all.set(p, 0);
+  return lowRiskReason(config, task.tier, all);
+}
+
+// The checks a low-risk diff still owes.
+export const lowRiskRun = (config: Table): string[] => (Array.isArray(lowRiskSettings(config).run) ? lowRiskSettings(config).run! : []).filter((c) => typeof c === "string");
+
+// Why this diff (path -> changed lines) is low risk, or undefined when it isn't: every
+// path matches verify.low_risk.paths, or the tier is trivial and the diff is within
+// verify.low_risk.trivial_max_lines with no data path; and no path is excluded,
+// sensitive (auth, crypto, secrets, CI) or in routing.critical_paths. An empty diff
+// isn't low risk: there's nothing to judge.
+export function lowRiskReason(config: Table, tier: string, diff: Map<string, number>): string | undefined {
+  const lr = lowRiskSettings(config);
+  const paths = [...diff.keys()];
+  if (!paths.length) return undefined;
+  const exclude = globs(lr.exclude);
+  const critical = globs(((config.routing ?? {}) as { critical_paths?: string[] }).critical_paths);
+  if (paths.some((p) => SENSITIVE.test(p) || exclude.some((g) => g.match(p)) || critical.some((g) => g.match(p)))) return undefined;
+  const include = globs(lr.paths);
+  const owes = lowRiskRun(config);
+  const tail = owes.length ? `; owes ${owes.join(", ")} (verify.low_risk.run)` : "; tests and reviews skipped";
+  if (include.length && paths.every((p) => include.some((g) => g.match(p)))) {
+    return `low-risk: docs-only change (${paths.length} file(s) match verify.low_risk.paths)${tail}`;
+  }
+  const max = Number(lr.trivial_max_lines ?? 0);
+  let lines = 0;
+  for (const n of diff.values()) lines += n;
+  // A binary file counts 0 lines, so it never passes; routing.trivial_max_files still applies.
+  const maxFiles = Number(((config.routing ?? {}) as { trivial_max_files?: number }).trivial_max_files ?? 3);
+  const counted = [...diff.values()].every((n) => n > 0);
+  if (tier === "trivial" && max > 0 && counted && lines <= max && paths.length <= maxFiles && !paths.some((p) => DATA.test(p))) {
+    return `low-risk: trivial change of ${lines} line(s) (verify.low_risk.trivial_max_lines ${max}), no sensitive or data paths${tail}`;
+  }
+  return undefined;
 }
 
 // Only reviews past verify.max_review_rounds keep the task from Verified.
@@ -429,8 +493,11 @@ export function taskStatus(cwd: string, config: Table, task: Task): Status {
   const allowed = allowUnconfigured(config);
   const status: Status = { label: "Verified", passed: [], failed: [], missing: [], unconfigured: [], waived: [] };
   const signed = signedMode(config);
-  let names = taskChecks(config, task.tier, task.playbook);
-  if (signed) {
+  // verify.low_risk: a docs-only (or tiny trivial) diff owes verify.low_risk.run, not the tier's checks.
+  const lowRisk = taskLowRisk(cwd, config, task);
+  let names = lowRisk ? lowRiskRun(config) : taskChecks(config, task.tier, task.playbook);
+  if (lowRisk) status.lowRisk = lowRisk;
+  else if (signed) {
     // The diff decides which reviewers sign; the tier's code_review / security_review entries give way to them.
     status.reviewers = selectReviewers(cwd, config, task);
     names = [...names.filter((n) => !REVIEW_CHECKS.includes(n)), ...status.reviewers.checks];
@@ -438,8 +505,8 @@ export function taskStatus(cwd: string, config: Table, task: Task): Status {
   const owner = waivedReviews(cwd, task);
   for (const name of names) {
     const mechanical = !JUDGEMENT_CHECKS.includes(name) && !name.startsWith("skill:");
-    // saw task waive: the owner skipped this review on this task; it holds nothing.
-    if (REVIEW_CHECKS.includes(name) && owner.has(name)) {
+    // saw task waive: the owner skipped this check on this task; it holds nothing.
+    if (owner.has(name)) {
       (status.overridden ??= []).push({ check: name, reason: owner.get(name)! });
       continue;
     }
@@ -466,7 +533,8 @@ export function taskStatus(cwd: string, config: Table, task: Task): Status {
     else if (r.status === "pass") status.passed.push(name);
     else status.failed.push(name);
   }
-  const low = belowFloor(cwd, config, task);
+  // A low-risk diff has no floor to meet: critical paths are never low risk.
+  const low = lowRisk ? undefined : belowFloor(cwd, config, task);
   if (low) status.floor = low;
   const acc = task.accept?.length ? acceptanceResults(cwd, task, results) : [];
   if (acc.length) status.acceptance = acc;
@@ -591,6 +659,7 @@ export function taskReport(cwd: string, config: Table, task: Task): string {
   return [
     `**Verification: ${s.label}** (${task.tier} / ${task.playbook})`,
     "",
+    ...(s.lowRisk ? [`- Skipped: the tier's checks (${s.lowRisk})`] : []),
     ...s.passed.map((n) => line(n, "Verified")),
     ...s.failed.map((n) => line(n, "Failed")),
     ...s.missing.map((n) => line(n, "Not verified")),

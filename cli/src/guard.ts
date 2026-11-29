@@ -279,7 +279,7 @@ export function guardHook(layerConfig: Table, input: { tool_name?: string; sessi
   }
   // saw task waive is the owner's override of a review: never the agent's.
   if ((input.tool_name === "Bash" || input.tool_name === "PowerShell") && typeof t?.command === "string" && isWaiveCommand(t.command)) {
-    return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "saw guard: only you can waive a review. Run `saw task waive <review> --reason \"<why>\"` yourself, in your own terminal" } };
+    return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "saw guard: only you can waive a check. Run `saw task waive <check> --reason \"<why>\"` yourself, in your own terminal" } };
   }
   const reviewer = reviewerGuard(input);
   if (reviewer) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `saw guard: ${reviewer.reason}` } };
