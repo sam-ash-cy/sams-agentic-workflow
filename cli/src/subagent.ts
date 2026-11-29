@@ -15,6 +15,26 @@ const EDIT_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 // A transcript is read whole; past this size the hook gives up rather than stall a Stop.
 const MAX_TRANSCRIPT = 20_000_000;
 
+// The message of the last hand-back tool call in a subagent transcript (how a
+// background subagent may deliver its final report), or undefined.
+export function handbackMessage(transcript: string): string | undefined {
+  if (!transcriptReadable(transcript)) return undefined;
+  let found: string | undefined;
+  for (const line of readFileSync(transcript, "utf8").split("\n")) {
+    if (!line.includes("Handback")) continue;
+    try {
+      const content = (JSON.parse(line) as { message?: { content?: unknown } }).message?.content;
+      if (!Array.isArray(content)) continue;
+      for (const c of content as { type?: unknown; name?: unknown; input?: { message?: unknown } }[]) {
+        if (c.type === "tool_use" && c.name === "SubagentHandback" && typeof c.input?.message === "string") found = c.input.message;
+      }
+    } catch {
+      // A partial or foreign line: skip it.
+    }
+  }
+  return found;
+}
+
 // A transcript subagentEdits can read in full: a file, present, within the size cap.
 export function transcriptReadable(transcript: string): boolean {
   if (!transcript) return false;

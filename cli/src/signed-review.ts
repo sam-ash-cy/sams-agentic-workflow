@@ -11,7 +11,7 @@ import type { Table } from "./defaults";
 import { logEvent } from "./events";
 import { keyedDigest, sameDigest } from "./review-session";
 import { writeShaped } from "./routing-guard";
-import { subagentEdits, transcriptReadable } from "./subagent";
+import { handbackMessage, subagentEdits, transcriptReadable } from "./subagent";
 import { currentTask, taskDiff, treeFingerprint, type Task } from "./task";
 
 // Reviewer agent -> the check its signed verdict passes or fails.
@@ -118,7 +118,8 @@ export function signReview(
     logEvent(cwd, config, "warn", "review.unsigned", `${agent} edited files, so its verdict isn't signed: reviewers are read-only`, { agent });
     return undefined;
   }
-  const v = parseVerdict(input.last_assistant_message);
+  // A reviewer may end with a hand-back tool call; its message carries the verdict then.
+  const v = parseVerdict(input.last_assistant_message) ?? parseVerdict(handbackMessage(transcript));
   if (!v) {
     logEvent(cwd, config, "warn", "review.unsigned", `${agent} ended without a JSON verdict, so ${check} isn't signed`, { agent });
     return undefined;
@@ -262,13 +263,18 @@ function readOnlyCommand(segment: string): boolean {
   if (cmd === "find") return !args.some((a) => /^-(exec|ok|delete|fprint|fls)/.test(a));
   if (cmd === "rg") return !args.some((a) => /^--pre\b/.test(a));
   if (cmd === "trail" || cmd === "graft") return ["ask", "skeleton", "grep", "callers", "map", "status"].includes(args[0] ?? "");
+  // Moving around changes nothing; the commands after it are checked on their own.
+  if (cmd === "cd" || cmd === "pushd" || cmd === "popd") return true;
+  // saw's read-only views; record, set, sync and the rest write state.
+  if (cmd === "saw") return (args[0] === "task" && args[1] === "status") || (args[0] === "config" && ["get", "show"].includes(args[1] ?? "")) || args[0] === "outline";
   return READ_COMMANDS.includes(cmd);
 }
 export function readOnlyShell(command: string): boolean {
   // Quoted text is data; command substitution and process substitution can run anything.
   const bare = command.replace(/'[^']*'/g, "Q").replace(/"(?:[^"\\$`]|\\.)*"/g, "Q");
   if (/\$\(|`|<\(|>\(/.test(bare)) return false;
-  const split = (s: string): string[] => s.split(/\s*(?:&&|\|\||;|\||&|\n)\s*/);
+  // A descriptor copy (2>&1) writes nothing; drop it so its & isn't read as a background split.
+  const split = (s: string): string[] => s.replace(/\d*>&\d+/g, " ").split(/\s*(?:&&|\|\||;|\||&|\n)\s*/);
   // Structure from the blanked copy; flags from a quote-stripped one, so '--output=x' is
   // still seen. Splitting the stripped copy can only add segments: it fails closed.
   return split(bare).every(readOnlyCommand) && split(command.replace(/["'\\]/g, "")).every(readOnlyCommand);
