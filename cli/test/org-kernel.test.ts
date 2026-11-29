@@ -337,6 +337,18 @@ test("a roles/teams/processes entry that isn't a folder or file fails closed, no
   expect(guardIn(q.cwd, q.config(), { tool_name: "Edit", tool_input: { file_path: join(q.cwd, "a.ts") } }, { SAW_ROLE: "qa" }, q.home)?.hookSpecificOutput?.permissionDecision).toBe("deny");
 });
 
+test("org file reads and saw role new don't check a path and then use it (CodeQL TOCTOU)", () => {
+  const scope = readFileSync(join(ROOT, "cli", "src", "org", "scope.ts"), "utf8");
+  expect(scope).toContain("fstatSync(fd)");
+  expect(scope).not.toMatch(/statSync\(f\.path\)/);
+  const commands = readFileSync(join(ROOT, "cli", "src", "org", "commands.ts"), "utf8");
+  expect(commands).toContain('flag: "wx"');
+  // Behaviour: saw role new still refuses an existing file.
+  const p = project();
+  expect(cli(p.cwd, p.home, ["role", "new", "qa"]).code).toBe(0);
+  expect(cli(p.cwd, p.home, ["role", "new", "qa"]).out).toMatch(/already exists/);
+});
+
 test("a role file over 64 KB is rejected before it is read (T6)", () => {
   const p = project();
   put(join(p.cwd, "roles", "big.md"), role("big", "", "x".repeat(70 * 1024)));

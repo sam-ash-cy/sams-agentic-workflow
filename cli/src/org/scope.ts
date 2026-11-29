@@ -3,7 +3,7 @@
 // file: the nearest supplies the prose and model, and guard intersects all of their
 // grants (T2), so a cloned repo's role can only narrow yours.
 
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, openSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { businessFor } from "../config";
@@ -83,10 +83,19 @@ export function loadOrg(cwd: string, config: Table, home = defaultHome()): Org {
         try {
           // T6: a regular file only (a symlink to a device reports size 0 and never
           // ends), and check the size before reading so a huge file never lands in memory.
-          const st = statSync(f.path);
-          if (!st.isFile()) throw new Error("not a regular file");
-          if (st.size > MAX_BYTES) throw new Error("file is over 64 KB");
-          each(f.id, f.path, parse(readFileSync(f.path, "utf8"), f.id));
+          // Stat and read the same open handle, so the file can't be swapped in between.
+          // O_NONBLOCK: opening a FIFO doesn't wait for a writer (no FIFOs on Windows).
+          const fd = openSync(f.path, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+          let text: string;
+          try {
+            const st = fstatSync(fd);
+            if (!st.isFile()) throw new Error("not a regular file");
+            if (st.size > MAX_BYTES) throw new Error("file is over 64 KB");
+            text = readFileSync(fd, "utf8");
+          } finally {
+            closeSync(fd);
+          }
+          each(f.id, f.path, parse(text, f.id));
         } catch (e) {
           org.problems.push(`${f.path}: ${(e as Error).message}`);
           if (sub === "roles") org.brokenRoles.add(f.id);

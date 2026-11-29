@@ -62,9 +62,14 @@ export function orgCommand(command: string, sub: string | undefined, key: string
   if (command === "role" && sub === "new" && key) {
     if (!ID.test(key)) return fail(`role id must match ${ID.source}`);
     const path = join(cwd, "roles", `${key}.md`);
-    if (existsSync(path)) return fail(`${where(path)} already exists`);
     mkdirSync(join(cwd, "roles"), { recursive: true });
-    writeFileSync(path, roleTemplate(key));
+    try {
+      // wx: create only, so an existing role file is never overwritten (no check-then-write race).
+      writeFileSync(path, roleTemplate(key), { flag: "wx" });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "EEXIST") return fail(`${where(path)} already exists`);
+      throw e;
+    }
     console.log(`wrote ${where(path)}; edit its duties and grants, then run saw org lint`);
     return 0;
   }
