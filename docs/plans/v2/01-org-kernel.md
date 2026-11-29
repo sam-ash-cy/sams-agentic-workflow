@@ -47,7 +47,10 @@ produces = ["diff", "tests"]
 gate = "check:test"
 next = ["verify"]
 tiers = ["trivial", "standard", "complex", "critical"]
+on_fail = { signals = ["check", "tool.fail", "review.result"], learn = true }
 ```
+
+`on_fail` (amendment 2026-11-29, D47): the event kinds that count as this stage failing. The kernel sends them to the mistake ledger with the stage as `step` ([plan 13](13-session-learning.md)). The validator rejects a stage with `learn = true` and no `signals`, and a built-in stage with no `on_fail`.
 
 ### Identity in guard
 
