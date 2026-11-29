@@ -132,7 +132,7 @@ test("D31: a clean branch that is behind fast-forwards; never rebases or resets"
   expect(git(a, "log", "--oneline").split("\n").length).toBe(2);
   // Up to date: nothing to do.
   expect(fastForward(a)).toEqual({});
-});
+}, 30_000); // real clones and fetches: slow on Windows runners
 
 test("D31: a dirty or diverged branch is left alone with one question", () => {
   const dirty = clones().a;
@@ -143,7 +143,7 @@ test("D31: a dirty or diverged branch is left alone with one question", () => {
   git(diverged, "add", ".");
   git(diverged, "commit", "--quiet", "-m", "three");
   expect(fastForward(diverged).problem).toMatch(/diverged/);
-});
+}, 30_000); // two sets of clones and fetches
 
 test("D31: branch.fast_forward is on under auto, off under assisted", () => {
   expect(flatten(project().config)["branch.fast_forward"]).toBe(true);
