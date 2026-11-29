@@ -12,7 +12,7 @@ import { statePath as sessionFile } from "./session-state";
 import { advisorModel } from "./skills";
 import { branchSettings } from "./branch";
 import { readReviews, reportVerdict, reviewBudget, signatureValid, type ReviewSettings } from "./review-session";
-import { maxReviewRounds, REVIEW_CHECKS, REVIEWER_CHECKS, reviewerAdvice, reviewRounds, selectReviewers, signedMode, signedVerdict, type Reviewers } from "./signed-review";
+import { maxReviewRounds, REVIEW_CHECKS, REVIEWER_CHECKS, reviewerAdvice, reviewersToRun, reviewRounds, runningReviewers, waivedReviews, selectReviewers, signedMode, signedVerdict, type Reviewers } from "./signed-review";
 
 export const TIERS = ["trivial", "standard", "complex", "critical"] as const;
 export const PHASES = ["plan", "implement", "review"] as const;
@@ -47,6 +47,10 @@ export interface Task {
   accept?: string[];
   // The source repository the work ports from (saw task start --port-from): adds the port reviewer.
   port_from?: string;
+  // org.enabled (plan 01): the process, role and team of the work item this task is. v1 ignores them.
+  process?: string;
+  role?: string;
+  team?: string;
 }
 
 export interface CheckResult {
@@ -63,7 +67,7 @@ export type Label = "Verified" | "Partially verified" | "Not verified" | "Blocke
 
 const dir = (cwd: string): string => join(cwd, ".saw");
 
-export function startTask(cwd: string, tier: string, playbook: string, style?: Task["style"], accept: string[] = [], portFrom?: string): Task {
+export function startTask(cwd: string, tier: string, playbook: string, style?: Task["style"], accept: string[] = [], portFrom?: string, item?: { process: string; role: string; team?: string }): Task {
   if (!(TIERS as readonly string[]).includes(tier)) throw new Error(`tier must be one of ${TIERS.join(" | ")}`);
   if (!(PLAYBOOKS as readonly string[]).includes(playbook)) throw new Error(`playbook must be one of ${PLAYBOOKS.join(" | ")}`);
   const task: Task = { tier, playbook, started: new Date().toISOString(), from: checkLines(cwd).length };
@@ -79,6 +83,7 @@ export function startTask(cwd: string, tier: string, playbook: string, style?: T
     if (!portFrom.trim()) throw new Error("--port-from needs a repository");
     task.port_from = portFrom.trim();
   }
+  if (item) Object.assign(task, item);
   mkdirSync(dir(cwd), { recursive: true });
   writeFileSync(join(dir(cwd), "task.json"), JSON.stringify(task, null, 2) + "\n");
   rmSync(join(dir(cwd), "untasked-edits"), { force: true });
@@ -404,6 +409,8 @@ export interface Status {
   reviewers?: Reviewers;
   // verify.max_review_rounds reached without a pass: no longer held by saw; the owner decides at commit.
   capped?: string[];
+  // Reviews the owner waived for this task (saw task waive), with their reason.
+  overridden?: { check: string; reason: string }[];
 }
 
 // Only reviews past verify.max_review_rounds keep the task from Verified.
@@ -428,8 +435,14 @@ export function taskStatus(cwd: string, config: Table, task: Task): Status {
     status.reviewers = selectReviewers(cwd, config, task);
     names = [...names.filter((n) => !REVIEW_CHECKS.includes(n)), ...status.reviewers.checks];
   }
+  const owner = waivedReviews(cwd, task);
   for (const name of names) {
     const mechanical = !JUDGEMENT_CHECKS.includes(name) && !name.startsWith("skill:");
+    // saw task waive: the owner skipped this review on this task; it holds nothing.
+    if (REVIEW_CHECKS.includes(name) && owner.has(name)) {
+      (status.overridden ??= []).push({ check: name, reason: owner.get(name)! });
+      continue;
+    }
     if (mechanical && !commands[name]) {
       (allowed.includes(name) ? status.waived : status.unconfigured).push(name);
       continue;
@@ -584,6 +597,7 @@ export function taskReport(cwd: string, config: Table, task: Task): string {
     ...(s.floor ? [`- Not verified: tier too low: ${s.floor}`] : []),
     ...s.unconfigured.map((n) => `- Not verified: \`${n}\` (not configured)`),
     ...s.waived.map((n) => `- Skipped: \`${n}\` (no command; verify.allow_unconfigured)`),
+    ...(s.overridden ?? []).map((o) => `- Waived by the owner: \`${o.check}\` (${o.reason})`),
     ...(s.acceptance?.length ? ["", "**Acceptance criteria**", "", ...s.acceptance.map(acceptanceLine)] : []),
   ].join("\n");
 }
@@ -896,9 +910,15 @@ export function gate(
     // ADR 0002: name the reviewers to run. Under auto the task end escape isn't offered:
     // the commit and push guard holds unverified work however many times Stop is blocked.
     const others = [...s.missing, ...s.failed].filter((c) => !REVIEW_CHECKS.includes(c));
+    const running = runningReviewers(cwd);
+    // Waiting only on reviews not yet signed whose reviewers are running: let the agent
+    // stop; each one's SubagentStop signs and wakes the session. A failed review always
+    // blocks: there is something to fix, whatever the running list says.
+    const waitingOn = reviewersToRun(s);
+    if (!others.length && !s.failed.length && waitingOn.length && waitingOn.every((a) => running.includes(a))) return undefined;
     const run = others.length ? ` Run ${others.join(", ")} with \`saw run <check>\` (or \`saw task record <check> pass|fail --note "..."\` for a judgement check such as docs).` : "";
     const escape = (config as { automation?: string }).automation === "auto" ? "" : ` If a check can't run here, report it as Not verified and run \`saw task end --reason "<why>"\`.`;
-    return { decision: "block", reason: `${task.tier} task is ${s.label} (${statusProblems(s)}).${debug}${reviewerAdvice(s)}${run}${escape}` };
+    return { decision: "block", reason: `${task.tier} task is ${s.label} (${statusProblems(s)}).${debug}${reviewerAdvice(s, running)}${run}${escape}` };
   }
   return {
     decision: "block",

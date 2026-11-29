@@ -114,6 +114,20 @@ Defaults are what a fresh `saw init` gives you. "Key" is the setting that contro
 | Opt-in mod features (moving out to mods) | off | on | `features.obsidian`, `features.about_me`, `features.advisor` (`brag`, `unslop` already off) |
 | Deprecated, removed in plan 03: `saw split`, `[review_session]` / `saw review-session`, the implementer agent; `saw migrate` names them and session start says so once | warns | warns | `features.implementer`, `review_session.enabled` |
 
+## Org kernel (2.0.0-beta.2)
+
+Roles, teams and processes as files, a business layer, and identity in the guard. Off by default; details: [COMMANDS.md](COMMANDS.md#org-keys-200-beta2).
+
+| Feature | Default | Key | Needs |
+|---|---|---|---|
+| Role files `roles/<id>.md` (YAML frontmatter, so also a Claude Code agent file) from project, business, `~/.saw/roles/` and built-in scopes; `saw role list\|show\|new` | on (read when used) | | |
+| Team files `teams/<id>.toml` and process files `processes/<id>.toml`; `saw team list\|show`, `saw process show` | on (read when used) | | |
+| `saw org lint`: schema check of every file, plus unreachable stages, unknown owners and ungated cycles in each process | manual | | |
+| Work items: each task records `task.process`, `task.role` and `task.team` | off | `org.enabled`, `org.default_process`, `org.default_team` | |
+| Business layer `~/.saw/businesses/<id>/business.toml`, between global and project, only for projects it lists | off (`""`) | `org.business` | |
+| Identity: `SAW_ROLE` applies a role's grants, which can only tighten the layers; an unknown role denies file changes | off (unset) | `SAW_ROLE` env | |
+| Built-in `solo` role and `sdlc-v1` process (`templates/org/`) | on | | |
+
 ## Mods
 
 Add-ons, each its own plugin in this marketplace: `claude plugin install <name>@sams-agentic-workflow`. The bootstrap and `/workflow-setup` install `dashboard-pane` for everyone, and `saw doctor` reports it missing as a problem. The rest are optional.

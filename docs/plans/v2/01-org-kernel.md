@@ -59,8 +59,11 @@ A built-in process `sdlc-v1` reproduces today's tier paths. `saw task start --ti
 
 ## Expected touch points
 
-New: `cli/src/org/{scope,role,team,process,identity}.ts`, `schema/role.schema.json`, `schema/team.schema.json`, `schema/process.schema.json`, `templates/processes/sdlc-v1.toml`.
-Changed: `config.ts`, `defaults.ts`, `schema.ts`, `guard.ts`, `model-guard.ts`, `task.ts`, `main.ts`, `lint.ts`.
+New: `cli/src/org/{scope,role,team,process,identity,schemas,commands}.ts`, `schema/role.schema.json`, `schema/team.schema.json`, `schema/process.schema.json`, `templates/org/processes/sdlc-v1.toml`, `templates/org/roles/solo.md`.
+Changed: `config.ts`, `defaults.ts`, `guard.ts`, `task.ts`, `main.ts`, `schema/workflow.schema.json`.
+Not changed, as built: `schema.ts`, `model-guard.ts` and `lint.ts`. The role schemas live in `org/schemas.ts`, a role's `model` isn't enforced by the model guard yet, and `saw org lint` replaces a `lint.ts` hook.
+
+Step 5, as built: a task records `process`, `role` and `team` on its work item. The process doesn't drive the tier paths yet; that's left to a later plan.
 
 ## Steps (failing test first for each)
 
@@ -89,6 +92,27 @@ Changed: `config.ts`, `defaults.ts`, `schema.ts`, `guard.ts`, `model-guard.ts`, 
 
 ## Open questions (pause conditions)
 
-- Frontmatter is YAML in Claude Code agent files but saw config is TOML. Recommend YAML frontmatter so a role file is also a valid Claude Code agent file. Confirm.
-- Does a YAML parser already exist in the repo, or is this a new dependency?
-- Critical tier: needs a threat model and rollback plan before build.
+- ~~Frontmatter format.~~ Decided 2026-11-29: YAML, so a role file is also a valid Claude Code agent file.
+- ~~YAML parser.~~ Bun 1.3 ships `Bun.YAML.parse`; no new dependency.
+- ~~Threat model and rollback plan.~~ Below.
+- ~~Shell writes under a role with restricted `paths.write`.~~ Decided 2026-11-29 (owner): they ask, not deny.
+
+## Threat model
+
+The attacker is a cloned repository: its `workflow.toml`, `roles/`, `teams/` and `processes/` are untrusted. Your own layers (`~/.saw/`, `workflow.local.toml`) are trusted.
+
+| # | Threat | Mitigation | Test |
+|---|---|---|---|
+| T1 | A project role grants more than the layers (`push: auto` under `push = "ask"`). | Guard runs on `effective = strictest(layer, role)` per action. A role level can never loosen. | Truth table plus a property test over random levels. |
+| T2 | A project role shadows your `~/.saw/roles/<id>.md` with looser grants. | Every scope's file for the id is intersected; the nearest one supplies prose and model only. | Shadowing fixture. |
+| T3 | `paths.write` escapes the project (`../**`, `/etc/**`, `~/.claude/**`) or covers guarded files. | Globs that leave the project are dropped with a lint warning. The v1 edit guard (settings files ask, `edit_global`) and `safety.deny` run before the role check and still apply. | Hostile-repo fixture. |
+| T4 | `org.business` in a cloned `workflow.toml` picks one of your looser business layers. | The business layer applies only when its `business.toml` lists this project's path in `projects`. Ids must match `^[a-z][a-z0-9-]{0,63}$`. | Membership test. |
+| T5 | The agent sets or clears `SAW_ROLE` to change its grants. | The guard reads the hook process's environment, not the command's. A role can only tighten, so clearing it never widens past the layers. An unknown role fails closed: mutating calls are denied. | Unknown-role test. |
+| T6 | Hostile YAML or TOML: huge files, `__proto__` keys, unknown keys. | Files over 64 KB are rejected. Unknown and prototype keys are rejected. Ids must match the file name. | Parser reject table. |
+| T7 | A process graph built to hang the validator. | At most 100 stages; the walk is iterative and visits each stage once. | Size-cap test. |
+
+## Rollback plan
+
+- `org.enabled` defaults to `false`. With it off and `SAW_ROLE` unset, every code path is v1's. The v1 suite runs both ways (acceptance item 1).
+- Everything new lives in new modules (`cli/src/org/`) and new files (`roles/`, `teams/`, `processes/`). Nothing is migrated or rewritten, so reverting the merge commit restores beta.1.
+- An open task started under the kernel keeps working after a revert: the extra `process` and `role` fields in `.saw/task.json` are ignored by v1.

@@ -117,6 +117,11 @@ export const DEFAULTS: Table = {
   // when it is on PATH. assisted: the v1 defaults. manual: those, and no task opens itself.
   // A key you set beats the preset; a committed workflow.toml can only tighten through it.
   automation: "auto",
+  // The org kernel (plan 01): roles/, teams/ and processes/ files, the business layer
+  // (~/.saw/businesses/<business>/business.toml, for projects it lists) and identity in
+  // guard (SAW_ROLE). Off: saw task works as in v1. Identity applies whenever SAW_ROLE is
+  // set, since a role can only narrow what the layers allow.
+  org: { enabled: false, business: "", default_team: "", default_process: "sdlc-v1" },
   // mode auto: a worktree for complex and critical tasks (features.worktrees), a branch otherwise.
   // base "auto": detect the repo's default branch (branch.ts detectBase). types: the
   // <type>/ prefixes a branch name may use; enforce_names: saw guard denies creating or
@@ -403,6 +408,10 @@ export const DESCRIPTIONS: Record<string, string> = {
   "pre_pr.skills": "Skills that must run before a PR. Each becomes a required check.",
   "pre_pr.tiers": "The tiers the pre-PR skills apply to.",
   "project.type": "What kind of project this is. Picks the default checks and playbooks.",
+  "org.enabled": "Open each task as a work item on a process (org.default_process) with a role.",
+  "org.business": "The business this project belongs to. Its business.toml applies only if it lists this project.",
+  "org.default_team": "The team new work items go to. Empty: none.",
+  "org.default_process": "The process new work items follow. sdlc-v1 is today's tier paths.",
   "autonomy.level": "How much the agent does without asking: suggest, propose or act.",
   "autonomy.actions.commit": "Committing: never, ask, propose or allow.",
   "autonomy.actions.push": "Pushing: never, ask, propose or allow.",

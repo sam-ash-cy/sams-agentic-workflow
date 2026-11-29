@@ -74,18 +74,15 @@ test("reclassify changes tier and playbook once per task", () => {
   expect(() => reclassifyTask(cwd, config, "nope", "debug")).toThrow();
 });
 
-test("write-shaped Bash is denied while no task is open (routing.mode hard)", () => {
+test("write-shaped Bash with no task open opens a provisional task (routing.mode hard)", () => {
   const { cwd, config } = project();
-  for (const cmd of ["echo hi > notes.txt", "printf x >> a.log", "sed -i s/a/b/ cli/src/x.ts", "tee out.txt", "mv a.ts b.ts", "rm -rf build", "git apply fix.patch", "ls && rm a"]) {
-    expect(routingBash(config, cmd, cwd)?.decision).toBe("deny");
-  }
-  for (const cmd of ["ls -la", "bun run test 2>&1", "git status --short", 'echo "a > b"', "grep -rn x cli 2>/dev/null", "saw task start --tier trivial --playbook feature", "git diff | head"]) {
+  for (const cmd of ["ls -la", "bun run test 2>&1", "git status --short", 'echo "a > b"', "grep -rn x cli 2>/dev/null", "git diff | head"]) {
     expect(routingBash(config, cmd, cwd)).toBeUndefined();
   }
-  // Through the guard hook too, and a task lifts it.
-  expect(text(guardHook(config, { tool_name: "Bash", tool_input: { command: "rm notes.txt" } }, cwd))).toContain("no task is open");
-  startTask(cwd, "trivial", "feature");
+  expect(currentTask(cwd)).toBeUndefined(); // reads open nothing
   expect(routingBash(config, "rm notes.txt", cwd)).toBeUndefined();
+  expect(currentTask(cwd)?.provisional).toBe(true);
+  expect(text(guardHook(config, { tool_name: "Bash", tool_input: { command: "rm notes.txt" } }, cwd))).not.toContain("no task is open");
 });
 
 test("assisted (routing.mode soft) lets write-shaped Bash through", () => {

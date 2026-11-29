@@ -11,9 +11,10 @@ import { guardAgent, implementerEdit } from "./model-guard";
 import { testsFirstEdit } from "./tests-first";
 import { routingBash, routingEdit } from "./routing-guard";
 import { trailGuard } from "./trail";
-import { reviewerGuard } from "./signed-review";
+import { isWaiveCommand, reviewerGuard } from "./signed-review";
 import { verifyBlock } from "./verify-guard";
 import { REVIEW_KEY } from "./review-session";
+import { identity } from "./org/identity";
 
 type Decision = "deny" | "ask";
 type Verdict = { decision: Decision; reason: string } | undefined;
@@ -271,13 +272,28 @@ export function unreadableSettingsGuard(input: { tool_name?: string; tool_input?
   return { systemMessage: `saw guard: ${problem}`, hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: `saw guard: ${problem}; approve this call, or fix the file first` } };
 }
 
-export function guardHook(config: Table, input: { tool_name?: string; session_id?: string; agent_id?: unknown; agent_type?: unknown; tool_input?: { command?: unknown; file_path?: unknown; notebook_path?: unknown; subagent_type?: unknown; model?: unknown } }, cwd = process.cwd()): Record<string, unknown> | undefined {
+export function guardHook(layerConfig: Table, input: { tool_name?: string; session_id?: string; agent_id?: unknown; agent_type?: unknown; tool_input?: { command?: unknown; file_path?: unknown; notebook_path?: unknown; subagent_type?: unknown; model?: unknown } }, cwd = process.cwd(), env: Record<string, string | undefined> = process.env, home?: string): Record<string, unknown> | undefined {
   const t = input.tool_input;
   if (reviewKeyAccess(t, input.tool_name)) {
     return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "saw guard: ~/.saw/review-key signs saw's review records; no tool may read, list or change it" } };
   }
+  // saw task waive is the owner's override of a review: never the agent's.
+  if ((input.tool_name === "Bash" || input.tool_name === "PowerShell") && typeof t?.command === "string" && isWaiveCommand(t.command)) {
+    return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "saw guard: only you can waive a review. Run `saw task waive <review> --reason \"<why>\"` yourself, in your own terminal" } };
+  }
   const reviewer = reviewerGuard(input);
   if (reviewer) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `saw guard: ${reviewer.reason}` } };
+  // Identity (plan 01): with SAW_ROLE set, everything below runs on the role's narrower config.
+  // A throw here would exit the hook non-zero, which Claude Code treats as allow:
+  // fail closed instead.
+  let who: ReturnType<typeof identity>;
+  try {
+    who = identity(layerConfig, input, cwd, env, home);
+  } catch (e) {
+    return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `saw guard: role "${env.SAW_ROLE}" (SAW_ROLE) couldn't be resolved: ${(e as Error).message}` } };
+  }
+  if (who.verdict?.decision === "deny") return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `saw guard: ${who.verdict.reason}` } };
+  const config = who.config;
   const edit = ["Edit", "Write", "MultiEdit", "NotebookEdit"].includes(input.tool_name ?? "");
   const wrongModel = ["Agent", "Task"].includes(input.tool_name ?? "") && t ? guardAgent(config, t) : undefined;
   const g: Verdict = input.tool_name === "Bash" && typeof t?.command === "string"
@@ -290,7 +306,7 @@ export function guardHook(config: Table, input: { tool_name?: string; session_id
         ? strictestVerdict(strictestVerdict(strictestVerdict(typeof t?.file_path === "string" ? guardEdit(config, t.file_path, homedir(), cwd) : undefined, implementerEdit(config, input, cwd)), testsFirstEdit(config, editTarget(t), cwd)), routingEdit(config, editTarget(t), cwd, input.session_id))
         : undefined;
   const target = typeof t?.file_path === "string" ? t.file_path : typeof t?.notebook_path === "string" ? t.notebook_path : undefined;
-  const g2 = g ?? baseBranchGuard(config, input.tool_name ?? "", typeof t?.command === "string" ? t.command : "", cwd, undefined, target);
+  const g2 = strictestVerdict(g ?? baseBranchGuard(config, input.tool_name ?? "", typeof t?.command === "string" ? t.command : "", cwd, undefined, target), who.verdict);
   if (!g2) {
     const rewritten = input.tool_name === "Bash" && typeof t?.command === "string" ? rewriteCommand(config, t.command) : undefined;
     // No permission decision: the rewritten command still goes through the usual prompt.

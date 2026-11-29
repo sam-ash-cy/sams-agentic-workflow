@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { flatten, resolve } from "../src/config";
 import { guardHook } from "../src/guard";
-import { signReview } from "../src/signed-review";
+import { reviewerStarted, reviewerStopped, runningReviewers, signReview } from "../src/signed-review";
 import { gate, startTask, taskStatus } from "../src/task";
 
 let saved: string | undefined;
@@ -50,9 +50,12 @@ function failRound(cwd: string, config: ReturnType<typeof resolve>["config"], n:
 const commit = (config: ReturnType<typeof resolve>["config"], cwd: string) =>
   guardHook(config, { tool_name: "Bash", tool_input: { command: 'git commit -m "x"' } }, cwd)?.hookSpecificOutput as { permissionDecision?: string; permissionDecisionReason?: string } | undefined;
 
-test("defaults: no cap under assisted, 5 rounds under auto", () => {
+test("defaults: no cap under assisted, 2 rounds under auto, and your own layers can change it", () => {
   expect(flatten(repo('automation = "assisted"\n').config)["verify.max_review_rounds"]).toBe(0);
-  expect(flatten(repo().config)["verify.max_review_rounds"]).toBe(5);
+  expect(flatten(repo().config)["verify.max_review_rounds"]).toBe(2);
+  // repo() loads workflow.toml as the local layer: yours, so it may lower the cap too.
+  expect(flatten(repo("max_review_rounds = 1\n").config)["verify.max_review_rounds"]).toBe(1);
+  expect(flatten(repo("max_review_rounds = 8\n").config)["verify.max_review_rounds"]).toBe(8);
 });
 
 test("under the cap a failing review still blocks and the commit is denied", () => {
@@ -95,13 +98,51 @@ test("a committed workflow.toml can raise the cap or turn it off, never lower it
   writeFileSync(join(cwd, "workflow.toml"), "[verify]\nmax_review_rounds = 1\n");
   const none = join(cwd, "none.toml");
   const lowered = resolve(cwd, {}, { global: none, project: join(cwd, "workflow.toml"), local: none });
-  expect(flatten(lowered.config)["verify.max_review_rounds"]).toBe(5);
+  expect(flatten(lowered.config)["verify.max_review_rounds"]).toBe(2);
   expect(lowered.warnings.join(" ")).toContain("max_review_rounds");
   writeFileSync(join(cwd, "workflow.toml"), "[verify]\nmax_review_rounds = 0\n");
   expect(flatten(resolve(cwd, {}, { global: none, project: join(cwd, "workflow.toml"), local: none }).config)["verify.max_review_rounds"]).toBe(0);
   writeFileSync(join(cwd, "workflow.toml"), "[verify]\nmax_review_rounds = 9\n");
   expect(flatten(resolve(cwd, {}, { global: none, project: join(cwd, "workflow.toml"), local: none }).config)["verify.max_review_rounds"]).toBe(9);
 });
+
+test("a reviewer already running isn't asked for again, and a gate waiting only on running reviewers lets the agent stop", () => {
+  const { cwd, config } = repo();
+  startTask(cwd, "trivial", "feature");
+  expect(gate(cwd, config, {})?.reason).toContain("Run the code-reviewer agent");
+  reviewerStarted(cwd, { agent_type: "sams-agentic-workflow:code-reviewer", agent_id: "a1" });
+  expect(runningReviewers(cwd)).toEqual(["code-reviewer"]);
+  // Only the running review is missing: nothing to do but wait for its SubagentStop.
+  expect(gate(cwd, config, {})).toBeUndefined();
+  // Its stop clears it, signed or not, so a reviewer that died is asked for again.
+  reviewerStopped(cwd, { agent_type: "sams-agentic-workflow:code-reviewer", agent_id: "a1" });
+  expect(gate(cwd, config, {})?.reason).toContain("Run the code-reviewer agent");
+  // A start with no stop for over 30 minutes is stale.
+  reviewerStarted(cwd, { agent_type: "code-reviewer", agent_id: "a2" }, Date.now() - 31 * 60_000);
+  expect(runningReviewers(cwd)).toEqual([]);
+  // A start dated in the future never counts (a hand-written entry can't hold off the gate).
+  reviewerStarted(cwd, { agent_type: "code-reviewer", agent_id: "a3" }, Date.now() + 60_000);
+  expect(runningReviewers(cwd)).toEqual([]);
+}, 30_000);
+
+test("a failed review is acted on even while its reviewer is listed as running", () => {
+  const { cwd, config } = repo();
+  startTask(cwd, "trivial", "feature");
+  failRound(cwd, config, 1);
+  // A lost SubagentStop update leaves the entry behind; the failure still blocks.
+  reviewerStarted(cwd, { agent_type: "code-reviewer", agent_id: "a9" });
+  expect(gate(cwd, config, {})?.decision).toBe("block");
+}, 30_000);
+
+test("with one reviewer running and another missing, the gate names only the missing one to run", () => {
+  const { cwd, config } = repo();
+  startTask(cwd, "standard", "feature");
+  reviewerStarted(cwd, { agent_type: "code-reviewer", agent_id: "a1" });
+  const reason = gate(cwd, config, {})?.reason ?? "";
+  expect(reason).toContain("security-reviewer");
+  expect(reason).not.toContain("Run the code-reviewer");
+  expect(reason).toContain("code-reviewer is still running");
+}, 30_000);
 
 test("a capped review never hides another missing check", () => {
   const { cwd, config } = repo("max_review_rounds = 1\n");
