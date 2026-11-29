@@ -218,6 +218,25 @@ export const DEFAULTS: Table = {
     // Required mechanical checks that may have no [checks] command without blocking
     // Verified. Any other required check with no command makes a task "Not verified".
     allow_unconfigured: [],
+    // The low-risk lane: a diff whose every path matches paths, and none matches exclude,
+    // routing.critical_paths or a sensitive path (auth, crypto, secrets, CI), owes run
+    // instead of its tier's checks (no test, no review). Docs-only by default (D39);
+    // markdown that changes agent behaviour (skills, agents, hooks, prompts, CLAUDE.md) is
+    // excluded. trivial_max_lines > 0 also lets a trivial-tier diff of at most that many
+    // lines, with no data path, through. A committed workflow.toml can only narrow it.
+    low_risk: {
+      paths: ["**/*.md", "**/*.mdx", "**/*.rst", "**/*.adoc", "docs/**/*.{txt,png,jpg,jpeg,gif,webp}"],
+      exclude: [
+        "**/skills/**", "**/agents/**", "**/.agents/**", "**/hooks/**", "**/prompts/**", "**/playbooks/**", "**/commands/**",
+        "**/rules/**", "**/roles/**", "**/.ai/**", "**/global/**", "**/templates/**", "**/mods/**", "**/.github/**", "**/.claude/**", "**/.cursor/**",
+        "**/CLAUDE*.md", "**/AGENTS*.md", "**/SKILL.md", "**/GEMINI*.md", "**/*.instructions.md", "**/.gitlab-ci*",
+        // Markdown saw reads at runtime: saw profile apply writes its TOML blocks into settings,
+        // and the SessionStart hook puts about-me into every session's context.
+        "docs/COMMANDS.md", "docs/about-me.md",
+      ],
+      run: [],
+      trivial_max_lines: 0,
+    },
     trivial: { run: ["test"] },
     standard: { run: ["format", "lint", "typecheck", "test", "code_review", "security_review", "advisor", "docs"] },
     complex: { extends: "standard", run: [] },
@@ -469,6 +488,10 @@ export const DESCRIPTIONS: Record<string, string> = {
   "verify.max_review_rounds": "Signed verdicts a reviewer may give on one task without a pass before it stops holding the work: the agent may stop, and committing or pushing asks you, with the open findings. 0 = no cap.",
   "verify.stop_block_cap": "Stop blocks in a row before Claude Code lets the agent stop anyway (saw sync writes CLAUDE_CODE_STOP_HOOK_BLOCK_CAP). 0 = Claude Code's default.",
   "verify.allow_unconfigured": "Required checks that may have no command without blocking verified.",
+  "verify.low_risk.paths": "Globs of low-risk files. A diff touching only these (and nothing excluded or sensitive) owes verify.low_risk.run instead of its tier's checks. [] turns the lane off.",
+  "verify.low_risk.exclude": "Globs never low risk, even when they match verify.low_risk.paths: files that change behaviour (skills, agents, hooks, prompts, CLAUDE.md, CI).",
+  "verify.low_risk.run": "Checks a low-risk diff still owes (for example a link check). [] = none.",
+  "verify.low_risk.trivial_max_lines": "A trivial-tier diff of at most this many changed lines, with no sensitive or data path, is low risk too. 0 = off.",
   "verify.trivial.run": "Checks a trivial task needs.",
   "verify.standard.run": "Checks a standard task needs.",
   "verify.complex.extends": "The tier whose checks a complex task starts from.",

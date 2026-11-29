@@ -856,6 +856,59 @@
             "type": "string"
           },
           "default": []
+        },
+        "low_risk": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "paths": {
+              "type": "array",
+              "default": [
+                "**/*.md",
+                "**/*.mdx",
+                "**/*.rst",
+                "**/*.adoc",
+                "docs/**/*.{txt,png,jpg,jpeg,gif,webp}"
+              ]
+            },
+            "exclude": {
+              "type": "array",
+              "default": [
+                "**/skills/**",
+                "**/agents/**",
+                "**/.agents/**",
+                "**/hooks/**",
+                "**/prompts/**",
+                "**/playbooks/**",
+                "**/commands/**",
+                "**/rules/**",
+                "**/roles/**",
+                "**/.ai/**",
+                "**/global/**",
+                "**/templates/**",
+                "**/mods/**",
+                "**/.github/**",
+                "**/.claude/**",
+                "**/.cursor/**",
+                "**/CLAUDE*.md",
+                "**/AGENTS*.md",
+                "**/SKILL.md",
+                "**/GEMINI*.md",
+                "**/*.instructions.md",
+                "**/.gitlab-ci*",
+                "docs/COMMANDS.md",
+                "docs/about-me.md"
+              ]
+            },
+            "run": {
+              "type": "array",
+              "default": []
+            },
+            "trivial_max_lines": {
+              "type": "number",
+              "default": 0
+            }
+          }
         }
       }
     },

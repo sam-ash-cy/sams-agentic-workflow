@@ -3,12 +3,13 @@
 // Verified and its tier is not below the diff's floor. With no task open, it
 // denies them while the working tree has changes no Verified task covers (see
 // unverifiedChanges); a clean tree, or the one the last Verified task closed on,
-// passes to the other rules. The Stop gate blocks only once per stop
+// passes to the other rules, and so do loose changes the low-risk lane covers
+// (verify.low_risk: docs only, by default). The Stop gate blocks only once per stop
 // (stop_hook_active); this is the durable backstop.
 
 import type { Table } from "./defaults";
 import { reviewerAdvice, reviewRounds, signedMode } from "./signed-review";
-import { currentTask, isSawProject, onlyCapped, statusProblems, taskStatus, unverifiedChanges } from "./task";
+import { atRepoTop, currentTask, isSawProject, lowRiskReason, lowRiskRun, onlyCapped, statusProblems, taskStatus, unverifiedChanges } from "./task";
 
 export const verifyMode = (config: Table): "soft" | "hard" => (((config.verify ?? {}) as { mode?: string }).mode === "hard" ? "hard" : "soft");
 
@@ -19,6 +20,8 @@ export function verifyBlock(config: Table, cwd: string): { decision: "deny" | "a
   if (!task) {
     const loose = unverifiedChanges(cwd);
     if (!loose.length) return undefined;
+    // verify.low_risk: loose docs-only changes owe no task, unless verify.low_risk.run names checks to run in one.
+    if (!lowRiskRun(config).length && atRepoTop(cwd) && lowRiskReason(config, "", new Map(loose.map((p) => [p, 0])))) return undefined;
     const shown = loose.slice(0, 5).join(", ") + (loose.length > 5 ? ` and ${loose.length - 5} more` : "");
     return {
       decision: "deny",

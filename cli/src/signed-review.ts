@@ -208,7 +208,7 @@ export function signedReviews(cwd: string, task: Task): SignedReview[] {
   return out;
 }
 
-// saw task waive: the owner skips a review on one task. Signed with the review key like a
+// saw task waive: the owner skips a check (a review, or a mechanical check such as test) on one task. Signed with the review key like a
 // verdict, so a line written into the file by hand doesn't count, and the guard denies
 // the command to the agent (WAIVE_COMMAND): only the owner, in their own shell, waives.
 // The guard's check is a speed bump with a clear message (quotes stripped, a saw or
@@ -220,7 +220,7 @@ export const isWaiveCommand = (command: string): boolean => WAIVE_CALL.test(comm
 // Owner only: refuse inside Claude Code (its shells carry CLAUDECODE) or with no terminal
 // on stdin (tool calls and hooks have none).
 export function ownerTerminal(ctx: { tty: boolean; env: Record<string, string | undefined> }): string | undefined {
-  if (ctx.env.CLAUDECODE || ctx.env.CLAUDE_CODE_ENTRYPOINT || !ctx.tty) return "only you can waive a review: run `saw task waive <review> --reason \"<why>\"` in your own terminal, outside Claude Code";
+  if (ctx.env.CLAUDECODE || ctx.env.CLAUDE_CODE_ENTRYPOINT || !ctx.tty) return "only you can waive a check: run `saw task waive <check> --reason \"<why>\"` in your own terminal, outside Claude Code";
   return undefined;
 }
 const waiverFile = (cwd: string): string => join(cwd, ".saw", "review-waivers.jsonl");
@@ -253,8 +253,11 @@ export function stopReviewsFromPrompt(cwd: string, prompt: string): string | und
   return "The owner stopped the reviews in this prompt. Stop every running reviewer now (TaskStop) and start none, whatever the Stop hook says; saw recorded this task's reviews as waived by the owner. Then ask once whether they want the reviews skipped for this task or run later.";
 }
 
+// A check name as the tiers list it: code_review, test, skill:<name>.
+const CHECK_NAME = /^[a-z][\w.:-]{0,63}$/i;
+
 function recordWaiver(cwd: string, task: Task, check: string, reason: string): void {
-  if (!REVIEW_CHECKS.includes(check)) throw new Error(`only a review can be waived: one of ${REVIEW_CHECKS.join(", ")}`);
+  if (!CHECK_NAME.test(check)) throw new Error(`"${check}" is not a check name (one of the task's checks, e.g. ${REVIEW_CHECKS[0]} or test)`);
   const why = reason.replace(/\s+/g, " ").trim();
   if (!why) throw new Error('--reason "<why>" is required');
   const record = { at: new Date().toISOString(), task: task.started, check, reason: why };
@@ -262,7 +265,7 @@ function recordWaiver(cwd: string, task: Task, check: string, reason: string): v
   appendFileSync(waiverFile(cwd), JSON.stringify({ ...record, sig: keyedDigest(waiverPayload(record), true)! }) + "\n");
 }
 
-// The task's waived reviews whose signature matches: check -> reason (the latest wins).
+// The task's waived checks whose signature matches: check -> reason (the latest wins).
 export function waivedReviews(cwd: string, task: Task): Map<string, string> {
   const out = new Map<string, string>();
   let text = "";
@@ -275,7 +278,7 @@ export function waivedReviews(cwd: string, task: Task): Map<string, string> {
     if (!line.trim()) continue;
     try {
       const w = JSON.parse(line) as Waiver;
-      if (w.task !== task.started || !REVIEW_CHECKS.includes(w.check) || typeof w.reason !== "string") continue;
+      if (w.task !== task.started || typeof w.check !== "string" || !CHECK_NAME.test(w.check) || typeof w.reason !== "string") continue;
       const { sig, ...rest } = w;
       if (sameDigest(sig, keyedDigest(waiverPayload(rest), false))) out.set(w.check, w.reason);
     } catch {
@@ -310,8 +313,8 @@ export interface Reviewers {
   skipped: { check: string; why: string }[];
 }
 
-const SENSITIVE = /(^|\/)(auth|authn|authz|crypto|secrets?|security|oauth|session)([/._-]|$)|^\.github\/|(^|\/)\.gitlab-ci|(^|\/)ci\.ya?ml$/i;
-const DATA = /(^|\/)(migrations?|db|database|schema|models?|repositor(y|ies)|prisma|sql)([/._-]|$)|\.sql$/i;
+export const SENSITIVE = /(^|\/)(auth|authn|authz|crypto|secrets?|security|oauth|session)([/._-]|$)|^\.github\/|(^|\/)\.gitlab-ci|(^|\/)ci\.ya?ml$/i;
+export const DATA = /(^|\/)(migrations?|db|database|schema|models?|repositor(y|ies)|prisma|sql)([/._-]|$)|\.sql$/i;
 const DOCS = /\.(md|mdx|markdown|txt|rst|adoc)$/i;
 
 // Which reviewers this diff needs (plan 00): ≤10 changed lines code + security, ≤100

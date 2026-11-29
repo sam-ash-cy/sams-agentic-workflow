@@ -102,7 +102,7 @@ ${ORG_USAGE}
   outline <file>                     signatures with line numbers (when Trail is off)
   task retier <tier>                 change the open task's tier (keeps its checks; never below what the diff needs)
   task reclassify --tier <t> --playbook <p>   fix a task opened from the prompt (once per task)
-  task waive <review> --reason "<why>"   owner only: skip a review (code_review, security_review...) on this task; the agent can't run it
+  task waive <check> --reason "<why>"    owner only: skip a check (code_review, test...) on this task; it counts toward Verified; the agent can't run it
   task end [--tokens <n>] [--reason "<why>"]   close the task and append its metrics (.saw/metrics.jsonl); --reason is required unless it is Verified
   dashboard [--serve [--port <n>]]   write the static metrics page (and the Obsidian note if set); --serve: live page on 127.0.0.1
   adoption [--features] [--since <days>] [--json] is the workflow used? (--features: trigger count per feature and mod) tasks opened vs Stops, denials, unverified exits, tiers
@@ -1312,6 +1312,7 @@ function taskCommand(cwd: string, config: Table, args: Args): number {
       const s = taskStatus(cwd, config, task);
       writeStatusFile(cwd, config, s);
       console.log(`${task.tier} / ${task.playbook}: ${s.label}${task.provisional ? " (provisional: confirm with saw task retier)" : ""}`);
+      if (s.lowRisk) console.log(`  ${s.lowRisk}`);
       if (s.passed.length) console.log(`  passed  ${s.passed.join(", ")}`);
       if (s.failed.length) console.log(`  failed  ${s.failed.join(", ")}`);
       if (s.missing.length) console.log(`  not run ${s.missing.join(", ")}`);

@@ -76,11 +76,11 @@ test("a hand-written waiver, or one for another task, doesn't count", () => {
   expect(taskStatus(cwd, config, task).missing).toContain("code_review");
 }, 30_000);
 
-test("saw task waive needs a review check and a reason", () => {
+test("saw task waive needs a check name and a reason", () => {
   const { cwd } = repo();
   const task = startTask(cwd, "trivial", "feature");
   const owner = { tty: true, env: {} };
-  expect(() => waiveReview(cwd, task, "test", "x", owner)).toThrow(/only a review/);
+  expect(() => waiveReview(cwd, task, "rm -rf /", "x", owner)).toThrow(/not a check name/);
   expect(() => waiveReview(cwd, task, "code_review", "  ", owner)).toThrow(/--reason/);
   waiveReview(cwd, task, "code_review", "owner said so", owner);
   expect(waivedReviews(cwd, currentTask(cwd)!).get("code_review")).toBe("owner said so");

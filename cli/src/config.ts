@@ -124,7 +124,7 @@ export function validate(key: string, value: Value): string | undefined {
   if ((key === "org.default_team" || key === "org.default_process") && value !== "" && !BUSINESS_ID.test(String(value))) return `"${key}" must be a team or process id`;
   if (key === "pipeline.stages" && (!Array.isArray(value) || value.some((s) => !["grill", "skills", "docs"].includes(String(s))))) return `"${key}" entries must be grill | skills | docs`;
   // An unknown parent would silently drop every inherited check.
-  const tiers = Object.entries((DEFAULTS.verify ?? {}) as Table).filter(([, v]) => isTable(v)).map(([k]) => k);
+  const tiers = Object.entries((DEFAULTS.verify ?? {}) as Table).filter(([k, v]) => isTable(v) && k !== "low_risk").map(([k]) => k);
   if (/^verify\.[a-z_]+\.extends$/.test(key) && !tiers.includes(String(value))) return `"${key}" must be one of ${tiers.join(" | ")}`;
   const def = DEFAULT_KEYS[key];
   if (def !== undefined && typeof def !== typeof value) return `"${key}" must be a ${Array.isArray(def) ? "list" : typeof def}`;
@@ -140,6 +140,13 @@ function tightens(key: string, current: Value, next: Value): boolean {
   if (key === "safety.push") return PUSH_RANK.indexOf(String(next)) <= PUSH_RANK.indexOf(String(current));
   // verify.max_review_rounds: 0 (no cap) is strictest; otherwise more rounds is stricter.
   if (key === ROUNDS_KEY) return next === 0 || (current !== 0 && Number(next) >= Number(current));
+  // verify.low_risk: fewer low-risk paths, more exclusions, more owed checks, a lower line cap.
+  if (LOW_RISK_KEYS.includes(key)) {
+    const list = (v: Value): string[] => (Array.isArray(v) ? v.map(String) : []);
+    if (key === "verify.low_risk.paths") return Array.isArray(next) && list(next).every((p) => list(current).includes(p));
+    if (key === "verify.low_risk.trivial_max_lines") return Number(next) <= Number(current);
+    return Array.isArray(next) && list(current).every((p) => list(next).includes(p));
+  }
   const rank = key === "autonomy.level" ? LEVEL_RANK : key.startsWith("autonomy.actions.") ? ACTION_RANK : key === EVIDENCE_KEY ? EVIDENCE_RANK : key === VERIFY_MODE_KEY ? VERIFY_MODE_RANK : key === ENFORCEMENT_KEY ? ENFORCEMENT_RANK : undefined;
   // An unknown value (indexOf -1) never counts as tightening.
   if (rank) return rank.includes(String(next)) && rank.indexOf(String(next)) <= rank.indexOf(String(current));
@@ -158,6 +165,8 @@ const EVIDENCE_KEY = "verify.require_review_evidence";
 const EVIDENCE_RANK = ["signed", "review_session", "agent", "off"];
 // A cloned repo may raise the review-round cap or turn it off, never lower it.
 const ROUNDS_KEY = "verify.max_review_rounds";
+// The low-risk lane waives every check: a cloned repo may narrow it, never widen it.
+const LOW_RISK_KEYS = ["verify.low_risk.paths", "verify.low_risk.exclude", "verify.low_risk.run", "verify.low_risk.trivial_max_lines"];
 // Likewise verify.mode: a cloned repo may go hard, never soft.
 const VERIFY_MODE_KEY = "verify.mode";
 const VERIFY_MODE_RANK = ["hard", "soft"];
@@ -274,7 +283,7 @@ function automationValues(level: Value): Record<string, Value> {
   return out;
 }
 
-export const guarded = (key: string): boolean => key.startsWith("safety.") || key.startsWith("autonomy.") || LOOSER_WHEN_ON.includes(key) || key === EVIDENCE_KEY || key === VERIFY_MODE_KEY || key === ENFORCEMENT_KEY || key === ROUNDS_KEY;
+export const guarded = (key: string): boolean => key.startsWith("safety.") || key.startsWith("autonomy.") || LOOSER_WHEN_ON.includes(key) || key === EVIDENCE_KEY || key === VERIFY_MODE_KEY || key === ENFORCEMENT_KEY || key === ROUNDS_KEY || LOW_RISK_KEYS.includes(key);
 // Whether the project layer would ignore this value as looser than the default.
 export const loosens = (key: string, value: Value): boolean => guarded(key) && key in DEFAULT_KEYS && !tightens(key, DEFAULT_KEYS[key]!, value);
 
