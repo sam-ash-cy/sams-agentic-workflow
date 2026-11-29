@@ -196,9 +196,9 @@ export const AUTOMATION_PRESET: Record<string, Value | (() => Value)> = {
   "verify.require_review_evidence": "signed",
   // The guard holds unverified commits, so the Stop gate needn't loop 8 times.
   "verify.stop_block_cap": 3,
-  // After 3 signed rounds without a pass, a reviewer stops holding the work and the owner decides.
+  // After 2 signed rounds without a pass, a reviewer stops holding the work and the owner decides.
   // Your own layers (global, local) can set any cap; a committed workflow.toml can only raise it.
-  "verify.max_review_rounds": 3,
+  "verify.max_review_rounds": 2,
   // Commit and push to a convention-named feature branch without asking (guard.ts keeps the
   // base branch and force out); a PR still asks. A committed safety.push can only tighten this.
   "autonomy.actions.commit": "allow",

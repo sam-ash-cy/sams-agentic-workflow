@@ -50,9 +50,9 @@ function failRound(cwd: string, config: ReturnType<typeof resolve>["config"], n:
 const commit = (config: ReturnType<typeof resolve>["config"], cwd: string) =>
   guardHook(config, { tool_name: "Bash", tool_input: { command: 'git commit -m "x"' } }, cwd)?.hookSpecificOutput as { permissionDecision?: string; permissionDecisionReason?: string } | undefined;
 
-test("defaults: no cap under assisted, 3 rounds under auto, and your own layers can change it", () => {
+test("defaults: no cap under assisted, 2 rounds under auto, and your own layers can change it", () => {
   expect(flatten(repo('automation = "assisted"\n').config)["verify.max_review_rounds"]).toBe(0);
-  expect(flatten(repo().config)["verify.max_review_rounds"]).toBe(3);
+  expect(flatten(repo().config)["verify.max_review_rounds"]).toBe(2);
   // repo() loads workflow.toml as the local layer: yours, so it may lower the cap too.
   expect(flatten(repo("max_review_rounds = 1\n").config)["verify.max_review_rounds"]).toBe(1);
   expect(flatten(repo("max_review_rounds = 8\n").config)["verify.max_review_rounds"]).toBe(8);
@@ -98,7 +98,7 @@ test("a committed workflow.toml can raise the cap or turn it off, never lower it
   writeFileSync(join(cwd, "workflow.toml"), "[verify]\nmax_review_rounds = 1\n");
   const none = join(cwd, "none.toml");
   const lowered = resolve(cwd, {}, { global: none, project: join(cwd, "workflow.toml"), local: none });
-  expect(flatten(lowered.config)["verify.max_review_rounds"]).toBe(3);
+  expect(flatten(lowered.config)["verify.max_review_rounds"]).toBe(2);
   expect(lowered.warnings.join(" ")).toContain("max_review_rounds");
   writeFileSync(join(cwd, "workflow.toml"), "[verify]\nmax_review_rounds = 0\n");
   expect(flatten(resolve(cwd, {}, { global: none, project: join(cwd, "workflow.toml"), local: none }).config)["verify.max_review_rounds"]).toBe(0);
