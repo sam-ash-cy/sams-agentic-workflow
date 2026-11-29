@@ -37,6 +37,10 @@ saw doctor --hooks
 | `saw config set <key> <value> [--scope global\|project\|local]` | Validates and writes one key, keeping the file's comments. Default scope: project. Lists are JSON. There is no dry run: it writes. |
 | `saw config unset <key> [--scope ...]` | Removes a key from that layer. |
 | `saw explain <key>` | The value in every layer, which one won, and why one was ignored. |
+| `saw role list \| show <id> \| new <id>` | Roles from the project (`roles/`), business, `~/.saw/roles/` and built-in scopes; nearest wins by id for prose and model, grants are intersected across all of them. `new` writes `roles/<id>.md`. |
+| `saw team list \| show <id>` | `teams/<id>.toml`: members, lead, process. |
+| `saw process show <id>` | `processes/<id>.toml`: stages, owners, gates and transitions. `sdlc-v1` is built in. |
+| `saw org lint` | Checks every role, team and process file against its schema, and each process graph: unreachable stages, unknown owners, cycles with no gate. Exits 1 on a problem. |
 | `saw profile list` | The profiles in [Profiles](#profiles). |
 | `saw profile show <name>` | What a profile sets, per layer. |
 | `saw profile apply <name> [--dry-run]` | Merges a profile key by key into the layers it names. Safe to run twice. |
@@ -256,6 +260,7 @@ Claude Code runs these from the plugin's `hooks/hooks.json`; you don't call them
 |---|---|---|---|---|
 | default | built in | n/a | n/a | nothing; every key has one |
 | global | `~/.saw/config.toml` (`$SAW_HOME`) | `global` | no | your preferences everywhere: style, vault path, names, Trail |
+| business | `~/.saw/businesses/<id>/business.toml` | n/a (edit the file) | no | settings shared by one business's projects; applies only when `org.business = "<id>"` and the file's `projects = [...]` lists this project's path |
 | project | `workflow.toml` | `project` (default) | yes | the team's checks, tiers, reviews, and guardrails that tighten |
 | local | `workflow.local.toml` | `local` | no | your loosened guardrails and experiments for this repo |
 
@@ -480,7 +485,7 @@ effort = "high"
 | `branch.fast_forward` | `true` | `false` | Fetch and fast-forward at task start when the tree is clean; never rebases. |
 | `trail.mode` | `"hard"` | `"soft"` | `hard`: raw grep, rg, cat, `sed -n` and head on source are denied until a trail call has run in the task. |
 | `verify.require_review_evidence` | `"signed"` | `"off"` | `signed`: only a reviewer subagent's verdict, signed by the SubagentStop hook (`.saw/signed-reviews.jsonl`, HMAC with the machine's review key), passes a review check, and only for the tree it reviewed (the git tree of HEAD plus every change, so committing the reviewed change keeps it valid and any later edit makes it stale); the main session's `saw task record code_review` is refused. **G** |
-| `verify.max_review_rounds` | `5` | `0` (no cap) | Signed verdicts a reviewer may give on one task without a pass. At the cap its check is "review cap reached": the Stop gate no longer blocks on it, and commit or push asks you, listing the open findings, instead of denying. Other missing checks still hold the work. |
+| `verify.max_review_rounds` | `3` | `0` (no cap) | Signed verdicts a reviewer may give on one task without a pass. At the cap its check is "review cap reached": the Stop gate no longer blocks on it, and commit or push asks you, listing the open findings, instead of denying. Other missing checks still hold the work. Set your own cap with `saw config set verify.max_review_rounds <n>` in `~/.saw/config.toml` or `workflow.local.toml`; a committed `workflow.toml` can raise it or turn it off (`0`), never lower it. |
 | `verify.stop_block_cap` | `3` | `0` | Stop blocks in a row before Claude Code lets the agent stop; `saw sync` writes `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` (0 leaves Claude Code's default, and a value you set by hand is kept). |
 | `autonomy.actions.commit`, `autonomy.actions.push`, `safety.push` | `"allow"` | v1 levels | Commit and push without asking, only to a convention-named branch that isn't the base; force, `+refspec` and `--mirror` are denied, tags and branch deletes ask. `saw sync` writes the Claude Code rules: allow `git commit`/`git push`, ask `gh pr create`, deny force-push, merge and publish (tracked in `.saw/permission-rules.json`). **G** |
 | `models.roles.implementer.<tier>`, `models.roles.reviewer.<tier>`, `models.roles.second_opinion.critical` | mid/mid/strong/strong; strong for every reviewer; mid | v1 roles | D28 pairing: the stronger model goes where mistakes cost most. |
@@ -496,6 +501,7 @@ Commands added with it:
 | Command | What it does |
 |---|---|
 | `saw task reclassify --tier <t> --playbook <p>` | Fixes the tier or playbook of a task opened from the prompt, once per task. |
+| `saw task waive <review> --reason "<why>"` | **Owner only.** Skips one review (`code_review`, `security_review`, `scope_review`, `data_review`, `port_review`) on the open task. The record is signed with the review key (`.saw/review-waivers.jsonl`), so a hand-written line doesn't count, and the guard denies the command to the agent: run it yourself in your own terminal. The waiver and reason show in `saw task status` and `saw task report`. To change reviews for every task instead, set `verify.max_review_rounds` or `verify.require_review_evidence` in `~/.saw/config.toml` or `workflow.local.toml`. |
 | `saw task start ... --port-from <repo>` | Names the source repo the work ports from; adds `port-reviewer` to the reviewers. |
 | `saw doctor` (plugin version) | Warns when the installed plugin snapshot differs from its marketplace source or from this `saw`, with the fix: `claude plugin marketplace update sams-agentic-workflow`, then `claude plugin update`, then restart. Session start says the same once. |
 | `saw doctor --fix [--untrack]` | `--fix` repairs `.gitignore`; with `--untrack` (ask the user first) it also runs `git rm -r --cached .saw`. |
@@ -506,6 +512,19 @@ Reviewer agents (`agents/`): `code-reviewer`, `security-reviewer` (OWASP Top 10:
 Deprecated, removed in plan 03: `saw split` and `saw review-session` (both print a notice), `[review_session]`, and the implementer agent.
 
 Environment variables: `SAW_HOME` (moves `~/.saw`), `SAW_NO_PLUGIN` (skip plugin steps in bootstrap and doctor), `CLAUDE_CONFIG_DIR` (where bootstrap writes instead of `~/.claude`).
+
+### `[org]` keys (2.0.0-beta.2)
+
+The org kernel ([plan 01](plans/v2/01-org-kernel.md)). With `org.enabled = false` (the default) and `SAW_ROLE` unset, every code path is v1's.
+
+| Key | Default | What it does |
+|---|---|---|
+| `org.enabled` | `false` | Each new task is written as a work item: `task.process` (from `org.default_process`) and `task.role` (`solo`). |
+| `org.business` | `""` | The business this project belongs to (`^[a-z][a-z0-9-]{0,63}$`). Its `~/.saw/businesses/<id>/business.toml` is a layer between global and project, but only when that file's `projects` lists this project's path; otherwise it's ignored with a warning. `saw explain` shows the business row. |
+| `org.default_team` | `""` | The team new work items go to, recorded as `task.team`. Empty: none. |
+| `org.default_process` | `"sdlc-v1"` | The process new work items follow. `sdlc-v1` (built in, `templates/org/processes/`) is the v1 tier paths. |
+
+Identity: `SAW_ROLE=<id>` in the environment of the Claude Code process (read by the guard hook, not from the command) applies that role's grants. A role's `autonomy.*` levels and `paths.write` globs intersect with the settings layers and can only tighten them: a role granting `push: auto` under `autonomy.actions.push = "ask"` resolves to `ask`. Globs that leave the project are dropped, and `[safety]` deny rules and the settings-file edit guard still apply: a role can add a denial but never lift one. An unknown `SAW_ROLE`, or one with a role file that fails to parse in any scope, denies anything that changes files. A shell write under a role with a restricted `paths.write` asks. `paths.read` is parsed but not enforced yet. Role, team and process files over 64 KB, or with unknown or prototype keys, or whose `id` doesn't match the file name, are rejected; a process has at most 100 stages. Schemas: `schema/role.schema.json`, `team.schema.json`, `process.schema.json`.
 
 ## Optional extras
 

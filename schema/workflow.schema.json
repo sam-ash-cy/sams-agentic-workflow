@@ -348,6 +348,28 @@
         "manual"
       ]
     },
+    "org": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "business": {
+          "type": "string",
+          "default": ""
+        },
+        "default_team": {
+          "type": "string",
+          "default": ""
+        },
+        "default_process": {
+          "type": "string",
+          "default": "sdlc-v1"
+        }
+      }
+    },
     "branch": {
       "type": "object",
       "additionalProperties": false,

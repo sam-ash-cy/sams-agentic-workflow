@@ -6,7 +6,7 @@
 
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Table } from "./defaults";
@@ -208,6 +208,65 @@ export function signedReviews(cwd: string, task: Task): SignedReview[] {
   return out;
 }
 
+// saw task waive: the owner skips a review on one task. Signed with the review key like a
+// verdict, so a line written into the file by hand doesn't count, and the guard denies
+// the command to the agent (WAIVE_COMMAND): only the owner, in their own shell, waives.
+// The guard's check is a speed bump with a clear message (quotes stripped, a saw or
+// main.ts call only, so a commit message naming it is fine); waiveReview's own
+// terminal check is what holds, however the agent reaches it.
+const WAIVE_CALL = /(?:^|[;&|\n(])\s*(?:\S+\s+)?\S*(?:\bsaw|main\.ts)\S*\s+task\s+waive\b/;
+export const isWaiveCommand = (command: string): boolean => WAIVE_CALL.test(command.replace(/["'`]/g, ""));
+
+// Owner only: refuse inside Claude Code (its shells carry CLAUDECODE) or with no terminal
+// on stdin (tool calls and hooks have none).
+export function ownerTerminal(ctx: { tty: boolean; env: Record<string, string | undefined> }): string | undefined {
+  if (ctx.env.CLAUDECODE || ctx.env.CLAUDE_CODE_ENTRYPOINT || !ctx.tty) return "only you can waive a review: run `saw task waive <review> --reason \"<why>\"` in your own terminal, outside Claude Code";
+  return undefined;
+}
+const waiverFile = (cwd: string): string => join(cwd, ".saw", "review-waivers.jsonl");
+interface Waiver {
+  at: string;
+  task: string;
+  check: string;
+  reason: string;
+  sig: string;
+}
+const waiverPayload = (w: Omit<Waiver, "sig">): string => JSON.stringify(["waive", w.at, w.task, w.check, w.reason]);
+
+export function waiveReview(cwd: string, task: Task, check: string, reason: string, ctx = { tty: !!process.stdin.isTTY, env: process.env as Record<string, string | undefined> }): void {
+  const notOwner = ownerTerminal(ctx);
+  if (notOwner) throw new Error(notOwner);
+  if (!REVIEW_CHECKS.includes(check)) throw new Error(`only a review can be waived: one of ${REVIEW_CHECKS.join(", ")}`);
+  const why = reason.replace(/\s+/g, " ").trim();
+  if (!why) throw new Error('--reason "<why>" is required');
+  const record = { at: new Date().toISOString(), task: task.started, check, reason: why };
+  mkdirSync(join(cwd, ".saw"), { recursive: true });
+  appendFileSync(waiverFile(cwd), JSON.stringify({ ...record, sig: keyedDigest(waiverPayload(record), true)! }) + "\n");
+}
+
+// The task's waived reviews whose signature matches: check -> reason (the latest wins).
+export function waivedReviews(cwd: string, task: Task): Map<string, string> {
+  const out = new Map<string, string>();
+  let text = "";
+  try {
+    text = readFileSync(waiverFile(cwd), "utf8");
+  } catch {
+    return out;
+  }
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const w = JSON.parse(line) as Waiver;
+      if (w.task !== task.started || !REVIEW_CHECKS.includes(w.check) || typeof w.reason !== "string") continue;
+      const { sig, ...rest } = w;
+      if (sameDigest(sig, keyedDigest(waiverPayload(rest), false))) out.set(w.check, w.reason);
+    } catch {
+      // A partial line: skip it.
+    }
+  }
+  return out;
+}
+
 // verify.max_review_rounds (0 = no cap).
 export const maxReviewRounds = (config: Table): number => Number(((config.verify ?? {}) as { max_review_rounds?: number }).max_review_rounds ?? 0);
 
@@ -277,17 +336,68 @@ export function selectReviewers(cwd: string, config: Table, task: Task): Reviewe
   return { checks, skipped };
 }
 
+// Reviewers in flight: SubagentStart adds one, its SubagentStop removes it (signed or
+// not), so the Stop gate doesn't ask for a reviewer that is already running. A start
+// with no stop after RUNNING_TTL_MS (a crashed session) no longer counts.
+const RUNNING_TTL_MS = 30 * 60_000;
+const runningFile = (cwd: string): string => join(cwd, ".saw", "reviewers-running.json");
+const reviewerName = (agentType: unknown): string | undefined =>
+  reviewerCheck(agentType) ? String(agentType).slice(String(agentType).lastIndexOf(":") + 1) : undefined;
+
+function readRunning(cwd: string): Record<string, { agent: string; at: number }> {
+  try {
+    const v = JSON.parse(readFileSync(runningFile(cwd), "utf8"));
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeRunning(cwd: string, running: Record<string, { agent: string; at: number }>): void {
+  mkdirSync(join(cwd, ".saw"), { recursive: true });
+  writeFileSync(runningFile(cwd), JSON.stringify(running) + "\n");
+}
+
+export function reviewerStarted(cwd: string, input: { agent_type?: unknown; agent_id?: unknown }, at = Date.now()): void {
+  const agent = reviewerName(input.agent_type);
+  if (!agent) return;
+  const running = readRunning(cwd);
+  running[typeof input.agent_id === "string" && input.agent_id ? input.agent_id : agent] = { agent, at };
+  writeRunning(cwd, running);
+}
+
+export function reviewerStopped(cwd: string, input: { agent_type?: unknown; agent_id?: unknown }): void {
+  const agent = reviewerName(input.agent_type);
+  if (!agent || !existsSync(runningFile(cwd))) return;
+  const running = readRunning(cwd);
+  const id = typeof input.agent_id === "string" && input.agent_id ? input.agent_id : agent;
+  delete running[id];
+  writeRunning(cwd, running);
+}
+
+// The reviewer agents running now, by name, without duplicates.
+export function runningReviewers(cwd: string, now = Date.now()): string[] {
+  const fresh = Object.values(readRunning(cwd)).filter((r) => typeof r?.agent === "string" && typeof r.at === "number" && now - r.at >= 0 && now - r.at < RUNNING_TTL_MS);
+  return [...new Set(fresh.map((r) => r.agent))];
+}
+
 // The reviewer agents whose check the status still needs (missing or failed), in selection order.
 export function reviewersToRun(status: { missing: string[]; failed: string[]; reviewers?: Reviewers }): string[] {
   const agents = Object.fromEntries(Object.entries(REVIEWER_CHECKS).map(([agent, check]) => [check, agent]));
   return (status.reviewers?.checks ?? []).filter((c) => status.missing.includes(c) || status.failed.includes(c)).map((c) => agents[c]!);
 }
 
-// The Stop and guard wording for reviews under "signed": which agents to run, not saw task record.
-export function reviewerAdvice(status: { missing: string[]; failed: string[]; reviewers?: Reviewers }): string {
-  const agents = reviewersToRun(status);
-  if (!agents.length) return "";
-  return ` Run the ${agents.join(", ")} agent${agents.length === 1 ? "" : "s"} on the diff: each one's SubagentStop hook signs its verdict, which is the only review evidence that counts.`;
+// The Stop and guard wording for reviews under "signed": which agents to run, not saw task
+// record. Reviewers already running are named as running, never as ones to start again.
+export function reviewerAdvice(status: { missing: string[]; failed: string[]; reviewers?: Reviewers }, running: string[] = []): string {
+  const needed = reviewersToRun(status);
+  const toRun = needed.filter((a) => !running.includes(a));
+  const waiting = needed.filter((a) => running.includes(a));
+  const run = toRun.length
+    ? ` Run the ${toRun.join(", ")} agent${toRun.length === 1 ? "" : "s"} on the diff: each one's SubagentStop hook signs its verdict, which is the only review evidence that counts.`
+    : "";
+  const wait = waiting.length ? ` ${waiting.join(", ")} ${waiting.length === 1 ? "is" : "are"} still running: wait for ${waiting.length === 1 ? "its" : "their"} verdict, don't start another.` : "";
+  return run + wait;
 }
 
 const GIT_WRITE = /(?:^|[;&|\n("'`]\s*)git\s+(?:(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?)\s+)*(commit|push|merge|rebase|reset|checkout|switch|stash|apply|am|cherry-pick|tag)\b/;

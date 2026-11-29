@@ -52,12 +52,21 @@ import { verifyMode } from "./verify-guard";
 import { acceptanceLine, acceptanceProblem, addAcceptance, currentTask, endTask, gate, gitStatusHash, isSawProject, markUntaskedEdit, noteUnverifiedExit, noChecksWarning, pickTier, recordCheck, recordVerifiedTree, reclassifyTask, retierTask, reviewEvidence, statusProblems, setPhase, staleMessage, staleTask, startTask, storedTreeHash, storeTreeHash, takeUnverifiedExit, taskReport, writeStatusFile, taskStatus, taskSkills, taskSteps, type Status, editOpensProvisional, openProvisional } from "./task";
 import { routingMode } from "./routing-guard";
 import { subagentHook } from "./subagent";
-import { signedMode, signReview } from "./signed-review";
+import { reviewerStarted, reviewerStopped, signedMode, signReview, waiveReview } from "./signed-review";
 import { syncBranchTypes, syncPermissionRules, syncStopCap } from "./sync-rules";
 import { patchToml, readToml, stringifyToml } from "./toml";
 import { applyProfile, parseProfiles } from "./profiles";
 import { aboutHook, aboutPaths, createAbout, type AboutScope } from "./about-me";
 import { catalog, changedFiles, figmaFallback, findSkills, installedNames, installSteps, isInstalled, missingSkillPlugins, offer, readState as readRecommendState, recommendHook, writeState } from "./recommend";
+import { ORG_USAGE, orgCommand } from "./org/commands";
+
+// org.enabled: the work item a new task opens (plan 01), on org.default_process with the
+// solo role, for org.default_team when one is set.
+function orgWorkItem(config: Table): { process: string; role: string; team?: string } | undefined {
+  const org = (config.org ?? {}) as { enabled?: boolean; default_process?: string; default_team?: string };
+  if (!org.enabled) return undefined;
+  return { process: org.default_process || "sdlc-v1", role: "solo", ...(org.default_team ? { team: org.default_team } : {}) };
+}
 
 const USAGE = `usage: saw <command>
   config show [--resolved] [--layers [--json]]   resolved settings (with the layer each came from); --layers: every key in every layer
@@ -66,6 +75,7 @@ const USAGE = `usage: saw <command>
   config set <key> <value> [--scope global|project|local]   (default: project)
   config unset <key> [--scope ...]
   explain <key>                      the value in every layer, which one won, and why one was ignored
+${ORG_USAGE}
   profile list | show <name> | apply <name> [--dry-run]   merge a recommended profile (docs/COMMANDS.md) into the layers it names
   projects list | add <path> [--setup] | remove <path>   the projects saw knows about (~/.saw/projects.json); add scans the folder; remove only forgets it
   doctor [--hooks] [--no-plugin]    check settings, environment and the Claude Code plugin install (--hooks: time each plugin hook once, in ms)
@@ -92,6 +102,7 @@ const USAGE = `usage: saw <command>
   outline <file>                     signatures with line numbers (when Trail is off)
   task retier <tier>                 change the open task's tier (keeps its checks; never below what the diff needs)
   task reclassify --tier <t> --playbook <p>   fix a task opened from the prompt (once per task)
+  task waive <review> --reason "<why>"   owner only: skip a review (code_review, security_review...) on this task; the agent can't run it
   task end [--tokens <n>] [--reason "<why>"]   close the task and append its metrics (.saw/metrics.jsonl); --reason is required unless it is Verified
   dashboard [--serve [--port <n>]]   write the static metrics page (and the Obsidian note if set); --serve: live page on 127.0.0.1
   adoption [--features] [--since <days>] [--json] is the workflow used? (--features: trigger count per feature and mod) tasks opened vs Stops, denials, unverified exits, tiers
@@ -358,13 +369,17 @@ export function run(argv: string[], cwdArg?: string): number {
     if (!(sub in final)) return fail(`unknown key "${sub}"`);
     console.log(`${sub} = ${JSON.stringify(final[sub])}  (from ${resolved.sources[sub]})`);
     console.log(`  default  ${JSON.stringify(flatten(DEFAULTS)[sub] ?? null)}`);
-    for (const layer of ["global", "project", "local"] as const) {
-      const value = flatten(readToml(paths[layer]) ?? {})[sub];
-      console.log(`  ${layer.padEnd(8)} ${value === undefined ? "-" : JSON.stringify(value)}  ${paths[layer]}`);
+    const layerFiles: [string, string][] = [["global", paths.global], ...(resolved.business ? [["business", resolved.business] as [string, string]] : []), ["project", paths.project], ["local", paths.local]];
+    for (const [layer, file] of layerFiles) {
+      const value = flatten(readToml(file) ?? {})[sub];
+      console.log(`  ${layer.padEnd(8)} ${value === undefined ? "-" : JSON.stringify(value)}  ${file}`);
     }
     if (sub in args.overrides) console.log(`  override ${JSON.stringify(args.overrides[sub])}  (--set)`);
     for (const w of resolved.warnings.filter((w) => w.includes(sub))) console.log(`  note: ${w}`);
     return 0;
+  }
+  if (command === "role" || command === "team" || command === "process" || (command === "org" && sub === "lint")) {
+    return orgCommand(command, sub, key, cwd, resolved.config);
   }
   if (command === "profile") {
     const profiles = parseProfiles(readFileSync(join(PLUGIN_ROOT, "docs", "COMMANDS.md"), "utf8"));
@@ -782,6 +797,23 @@ export function run(argv: string[], cwdArg?: string): number {
   // which tool failed, on what, and the end of the error.
   // SubagentStop: the subagent's edits count against the open task (or arm the
   // untasked-edit Stop check when none is open). Never blocks.
+  // SubagentStart: note a reviewer in flight, so the Stop gate doesn't ask for it again. Never blocks.
+  if (command === "subagent-start") {
+    let input = {};
+    try {
+      input = JSON.parse(readStdin() || "{}");
+    } catch {
+      // No payload: nothing to note.
+    }
+    if (signedMode(resolved.config)) {
+      try {
+        reviewerStarted(cwd, input);
+      } catch {
+        // Not noting it only means the gate may ask for it again.
+      }
+    }
+    return 0;
+  }
   if (command === "subagent-hook") {
     let input = {};
     try {
@@ -792,6 +824,11 @@ export function run(argv: string[], cwdArg?: string): number {
     subagentHook(cwd, resolved.config, input);
     // Only signed mode uses the records; a signing error must not fail the hook.
     if (signedMode(resolved.config)) {
+      try {
+        reviewerStopped(cwd, input);
+      } catch {
+        // A stale entry expires on its own.
+      }
       try {
         signReview(cwd, resolved.config, input);
       } catch (e) {
@@ -1148,7 +1185,7 @@ function taskCommand(cwd: string, config: Table, args: Args): number {
       const t = startTask(plan.action === "worktree" && plan.path ? plan.path : cwd, tier, playbook, {
         tone,
         max_words: rawCap === undefined ? undefined : Number(rawCap),
-      }, args.accepts, args.values["port-from"]);
+      }, args.accepts, args.values["port-from"], orgWorkItem(config));
       if (plan.action === "worktree" && plan.path && plan.name) markWorktreeTask(cwd, plan.path, plan.name);
       registerProject(cwd);
       console.log(`task: ${t.tier} / ${t.playbook} · ${styleLine(effectiveStyle(config, t))}`);
@@ -1222,6 +1259,13 @@ function taskCommand(cwd: string, config: Table, args: Args): number {
       console.log(`accept:${n} ${status.trim()}`);
       return 0;
     }
+    // Owner only: waiveReview refuses inside Claude Code or without a terminal.
+    if (sub === "waive" && name) {
+      waiveReview(cwd, task, name, args.values.reason ?? "");
+      logEvent(cwd, config, "warn", "review.waived", `owner waived ${name}: ${args.values.reason}`, { check: name });
+      console.log(`waived ${name} for this task: ${String(args.values.reason).trim()}`);
+      return 0;
+    }
     if (sub === "record" && name && (status === "pass" || status === "fail")) {
       const refused = acceptanceProblem(task, name, status, args.values.note);
       if (refused) return fail(refused);
@@ -1264,6 +1308,7 @@ function taskCommand(cwd: string, config: Table, args: Args): number {
       if (s.floor) console.log(`  tier too low: ${s.floor}`);
       if (s.unconfigured.length) console.log(`  not configured ${s.unconfigured.join(", ")} (set checks.<name> in workflow.toml, or list it in verify.allow_unconfigured)`);
       if (s.waived.length) console.log(`  skipped (verify.allow_unconfigured) ${s.waived.join(", ")}`);
+      for (const o of s.overridden ?? []) console.log(`  waived by the owner ${o.check}: ${o.reason}`);
       if (s.acceptance?.length) {
         console.log("  acceptance criteria");
         for (const a of s.acceptance) console.log(`  ${acceptanceLine(a)}`);

@@ -3,19 +3,54 @@
 // which layer each one came from.
 
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve as resolvePath } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve as resolvePath } from "node:path";
 import { branchSettings } from "./branch";
 import { DEFAULTS, ENUMS, type Table, type Value } from "./defaults";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { readIfExists } from "./fs";
+import { ID } from "./org/role";
 import { patchToml, readToml, stringifyToml } from "./toml";
 
-export type Layer = "default" | "global" | "project" | "local" | "override" | `enforcement=${string}` | `automation=${string}`;
+export type Layer = "default" | "global" | "business" | "project" | "local" | "override" | `enforcement=${string}` | `automation=${string}`;
 
 export interface Resolved {
   config: Table;
   sources: Record<string, Layer>;
   warnings: string[];
+  // The business.toml that applied (org.business), if any.
+  business?: string;
+}
+
+// org.business ids: plain names, never paths (T4 in docs/plans/v2/01-org-kernel.md).
+export const BUSINESS_ID = ID;
+// Keys of business.toml that describe the business rather than set anything.
+const BUSINESS_META = ["id", "title", "projects"];
+
+const samePath = (a: string, b: string): boolean => {
+  const norm = (p: string) => {
+    const full = resolvePath(p).replace(/[\\/]+$/, "");
+    return process.platform === "win32" ? full.toLowerCase() : full;
+  };
+  return norm(a) === norm(b);
+};
+
+// The business layer for this project: ~/.saw/businesses/<id>/business.toml, only when
+// it lists the project in `projects`, so a cloned repo naming one of your businesses
+// can't take its (trusted, possibly looser) settings (T4).
+export function businessFor(cwd: string, id: string, home: string): { dir?: string; path?: string; values?: Record<string, Value>; warning?: string } {
+  if (!BUSINESS_ID.test(id)) return { warning: `org.business "${id}" must match ${BUSINESS_ID.source} (ignored)` };
+  const dir = join(home, "businesses", id);
+  const path = join(dir, "business.toml");
+  const table = readToml(path);
+  if (!table) return { warning: `business "${id}": no ${path} (ignored)` };
+  const projects = Array.isArray(table.projects) ? table.projects.filter((p): p is string => typeof p === "string") : [];
+  if (!projects.some((p) => samePath(p, cwd))) return { warning: `business "${id}" doesn't list this project in ${path} (projects = [...]); its settings don't apply` };
+  const settings: Table = { ...table };
+  for (const k of BUSINESS_META) delete settings[k];
+  const values = flatten(settings);
+  // A business can't name another business: the id comes from your layers only.
+  delete values["org.business"];
+  return { dir, path, values };
 }
 
 export interface LayerPaths {
@@ -85,6 +120,8 @@ export function validate(key: string, value: Value): string | undefined {
   const allowed = ENUMS[key];
   if (allowed && !allowed.includes(String(value))) return `"${key}" must be one of ${allowed.join(" | ")}`;
   if (key.startsWith("checks.") && typeof value !== "string") return `"${key}" must be a command string`;
+  if (key === "org.business" && value !== "" && !BUSINESS_ID.test(String(value))) return `"${key}" must match ${BUSINESS_ID.source}`;
+  if ((key === "org.default_team" || key === "org.default_process") && value !== "" && !BUSINESS_ID.test(String(value))) return `"${key}" must be a team or process id`;
   if (key === "pipeline.stages" && (!Array.isArray(value) || value.some((s) => !["grill", "skills", "docs"].includes(String(s))))) return `"${key}" entries must be grill | skills | docs`;
   // An unknown parent would silently drop every inherited check.
   const tiers = Object.entries((DEFAULTS.verify ?? {}) as Table).filter(([, v]) => isTable(v)).map(([k]) => k);
@@ -159,8 +196,9 @@ export const AUTOMATION_PRESET: Record<string, Value | (() => Value)> = {
   "verify.require_review_evidence": "signed",
   // The guard holds unverified commits, so the Stop gate needn't loop 8 times.
   "verify.stop_block_cap": 3,
-  // After 5 signed rounds without a pass, a reviewer stops holding the work and the owner decides.
-  "verify.max_review_rounds": 5,
+  // After 3 signed rounds without a pass, a reviewer stops holding the work and the owner decides.
+  // Your own layers (global, local) can set any cap; a committed workflow.toml can only raise it.
+  "verify.max_review_rounds": 3,
   // Commit and push to a convention-named feature branch without asking (guard.ts keeps the
   // base branch and force out); a PR still asks. A committed safety.push can only tighten this.
   "autonomy.actions.commit": "allow",
@@ -261,10 +299,22 @@ export function resolve(cwd: string, overrides: Record<string, Value> = {}, path
     sources[key] = `automation=${flat[AUTOMATION]}`;
   }
 
+  const globalValues = flatten(readToml(paths.global) ?? {});
+  const projectValues = flatten(readToml(paths.project) ?? {});
+  const localValues = flatten(readToml(paths.local) ?? {});
+  // org.business, from the nearest layer that names one; resolved against ~/.saw.
+  // The nearest layer that sets it decides, "" included (an opt-out).
+  const businessId = [overrides, localValues, projectValues, globalValues].map((v) => v["org.business"]).find((v) => v !== undefined);
+  let business: ReturnType<typeof businessFor> | undefined;
+  if (typeof businessId === "string" && BUSINESS_ID.test(businessId)) {
+    business = businessFor(cwd, businessId, dirname(paths.global));
+    if (business.warning) warnings.push(business.warning);
+  }
   const layers: [Layer, Record<string, Value>][] = [
-    ["global", flatten(readToml(paths.global) ?? {})],
-    ["project", flatten(readToml(paths.project) ?? {})],
-    ["local", flatten(readToml(paths.local) ?? {})],
+    ["global", globalValues],
+    ["business", business?.values ?? {}],
+    ["project", projectValues],
+    ["local", localValues],
     ["override", overrides],
   ];
 
@@ -320,9 +370,12 @@ export function resolve(cwd: string, overrides: Record<string, Value> = {}, path
     }
   }
 
+  // An invalid nearest org.business means no business: it doesn't fall back to a lower
+  // layer's id, which the org scopes would then use (T4).
+  if (businessId !== undefined && !(typeof businessId === "string" && BUSINESS_ID.test(businessId))) flat["org.business"] = "";
   const config: Table = {};
   for (const [key, value] of Object.entries(flat)) setPath(config, key, value);
-  return { config, sources, warnings };
+  return business?.path ? { config, sources, warnings, business: business.path } : { config, sources, warnings };
 }
 
 // Safety values looser than the built-in defaults, for doctor and show.

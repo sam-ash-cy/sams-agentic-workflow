@@ -1,0 +1,47 @@
+# The v1 tier paths as a process (plan 01). `saw task start --tier t --playbook p`
+# opens a work item on it, owned by the built-in solo role, when org.enabled is on.
+# Each stage's tiers say which tiers walk through it; gates name the v1 checks.
+id = "sdlc-v1"
+title = "v1 task lifecycle"
+start = "grill"
+
+[stages.grill]
+owner = "solo"
+produces = ["questions"]
+gate = "none"
+next = ["plan"]
+tiers = ["complex", "critical"]
+
+[stages.plan]
+owner = "solo"
+produces = ["plan"]
+gate = "none"
+next = ["build"]
+tiers = ["standard", "complex", "critical"]
+
+[stages.build]
+owner = "solo"
+produces = ["diff", "tests"]
+gate = "check:test"
+next = ["review"]
+tiers = ["trivial", "standard", "complex", "critical"]
+
+[stages.review]
+owner = "solo"
+gate = "check:code_review"
+# Findings send the work back to build; the gate stops the loop.
+next = ["docs", "build"]
+tiers = ["standard", "complex", "critical"]
+
+[stages.docs]
+owner = "solo"
+produces = ["docs"]
+gate = "check:docs"
+next = ["pr"]
+tiers = ["standard", "complex", "critical"]
+
+[stages.pr]
+owner = "solo"
+gate = "human"
+next = []
+tiers = ["trivial", "standard", "complex", "critical"]

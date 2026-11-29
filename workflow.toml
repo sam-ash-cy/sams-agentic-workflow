@@ -7,7 +7,7 @@ flow = "release-branch"
 test = "bun run test"
 
 [verify]
-allow_unconfigured = ["format", "lint", "typecheck"]
+allow_unconfigured = ["format", "lint", "typecheck", "e2e", "dep_audit"]
 # Only reviewer subagents' signed verdicts count (ADR 0002); review_session is deprecated.
 require_review_evidence = "signed"
 

@@ -1,11 +1,17 @@
 // Preloaded by `bun run test` (package.json): point the global layer at an empty dir, so the
 // tests (and every saw they spawn) never read the real ~/.saw/config.toml.
 
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 process.env.SAW_HOME = mkdtempSync(join(tmpdir(), "saw-home-"));
+// Plan 01 acceptance 1: SAW_TEST_ORG=1 runs the whole suite with org.enabled = true in the
+// global layer (and no SAW_ROLE); it must pass unchanged.
+if (process.env.SAW_TEST_ORG === "1") {
+  writeFileSync(join(process.env.SAW_HOME, "config.toml"), "[org]\nenabled = true\n");
+  delete process.env.SAW_ROLE;
+}
 // The v1 suite runs as automation = "assisted" (the v1 defaults); automation.test.ts and
 // the other v2 tests clear this to test the real "auto" default.
 process.env.SAW_AUTOMATION = "assisted";
