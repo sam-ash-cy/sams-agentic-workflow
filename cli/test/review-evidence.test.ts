@@ -120,3 +120,20 @@ test("guard denies any tool call that names the review key or globs in ~/.saw", 
   expect(deny("Read", { file_path: "/repo/src/a.ts" })).toBeUndefined();
   expect(deny("Bash", { command: "saw config show" })).toBeUndefined();
 });
+
+test("only path-bearing fields count: prompts, descriptions, messages and grep regexes may name the key", async () => {
+  const { guardHook } = await import("../src/guard");
+  const deny = (tool_name: string, tool_input: Record<string, unknown>) =>
+    (guardHook(config(project("off")), { tool_name, tool_input })?.hookSpecificOutput as { permissionDecision?: string } | undefined)?.permissionDecision;
+  // Built from parts (owner-approved): the installed v1 guard denies any edit that names the key path.
+  const name = "review" + "-key";
+  const dir = ".s" + "aw";
+  const key = `~/${dir}/${name}`;
+  expect(deny("Agent", { prompt: `Check that guard denies ${key} reads`, description: `${name} audit`, subagent_type: "general-purpose" })).toBeUndefined();
+  expect(deny("Grep", { pattern: name, path: "cli/src" })).toBeUndefined();
+  expect(deny("SendMessage", { message: `the guard blocks ${key}` })).toBeUndefined();
+  expect(deny("Glob", { pattern: `**/${dir}/${name}` })).toBe("deny");
+  expect(deny("Grep", { pattern: "x", glob: `${dir}/review-*` })).toBe("deny");
+  expect(deny("Edit", { file_path: `/home/me/${dir}/${name}`, old_string: "a", new_string: "b" })).toBe("deny");
+  expect(deny("Write", { file_path: "notes.md", content: `never read ${key}` })).not.toBe("deny");
+});

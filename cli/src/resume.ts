@@ -23,7 +23,7 @@ const realGit: Git = (args, cwd) => {
 const cardPath = (cwd: string): string => join(cwd, ".saw", "handoff.json");
 
 // Newest .md in docs/plans (the queue file excluded), relative to cwd.
-function latestPlan(cwd: string): string | undefined {
+export function latestPlan(cwd: string): string | undefined {
   const d = join(cwd, "docs", "plans");
   if (!existsSync(d)) return undefined;
   const files = readdirSync(d).filter((f) => f.endsWith(".md") && f !== "queue.md");

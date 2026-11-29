@@ -8,6 +8,37 @@ import type { Table } from "./defaults";
 import { failingTests, priorFailures, recordFailures } from "./failures";
 import { currentTask, recordCheck } from "./task";
 
+const gitExecPath = (): string | undefined => {
+  try {
+    const p = Bun.spawnSync(["git", "--exec-path"], { stdout: "pipe", stderr: "pipe", timeout: 5000 });
+    return p.exitCode === 0 ? p.stdout.toString().trim() || undefined : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+// The sh to run checks with: PATH first (macOS and Linux have /bin/sh); on Windows,
+// Git for Windows' own sh (<git root>/bin or usr/bin, three levels above
+// mingw64/libexec/git-core), so PowerShell sessions don't fall back to cmd.
+export function findSh(platform: string = process.platform, which: (cmd: string) => string | null = Bun.which, execPath: () => string | undefined = gitExecPath): string | undefined {
+  const onPath = which("sh");
+  if (onPath) return onPath;
+  if (platform !== "win32") return undefined;
+  const exec = execPath();
+  if (!exec) return undefined;
+  const root = join(exec, "..", "..", "..");
+  for (const candidate of [join(root, "bin", "sh.exe"), join(root, "usr", "bin", "sh.exe")]) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return undefined;
+}
+
+// cmd exists only on Windows; elsewhere plain sh (POSIX systems always have /bin/sh).
+export function shellFor(command: string, sh: string | undefined, platform: string = process.platform): string[] {
+  if (sh) return [sh, "-c", command];
+  return platform === "win32" ? ["cmd", "/c", command] : ["sh", "-c", command];
+}
+
 export interface RunResult {
   code: number;
   shown: string;
@@ -61,9 +92,9 @@ export function runCheck(cwd: string, config: Table, name: string, opts: { chang
   const logDir = inside(cwd, output.full_logs ?? ".saw/logs");
   if (!logDir) throw new Error("output.full_logs must be a path inside the project");
 
-  // One syntax everywhere: checks are written for sh (CI runs them on Linux), so
-  // Windows uses Git Bash's sh when it's on PATH and falls back to cmd.
-  const shell = process.platform !== "win32" || Bun.which("sh") ? ["sh", "-c", command] : ["cmd", "/c", command];
+  // One syntax everywhere: checks are written for sh (CI runs them on Linux). Windows
+  // finds Git for Windows' sh even when PATH lacks it, and falls back to cmd only without one.
+  const shell = shellFor(command, findSh());
   const proc = Bun.spawnSync(shell, { cwd, stdout: "pipe", stderr: "pipe" });
   const text = proc.stdout.toString() + proc.stderr.toString();
   const code = proc.exitCode ?? 1;

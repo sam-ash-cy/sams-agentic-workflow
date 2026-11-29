@@ -178,8 +178,18 @@ async function onToolCall(
       ? `secrets-redactor: this output contains ${what}. Do not repeat, log or commit them.`
       : `secrets-redactor: ${what} in this output were replaced with placeholders like «SECRET_1». Use the placeholders as-is in later tool calls; they are swapped back for the real values before the tool runs. Never write a secret into source: use an environment variable.`
   await haltOnFresh($, fresh, e.tool, cfg)
-  if (cfg.mode === 'warn') return { result: ran.result, context: [...(ran.context ?? []), note] } as ToolCallResult
-  return { result, context: [...(ran.context ?? []), note] } as ToolCallResult
+  // The note costs context on every result it rides on: say it once per session.
+  const context = (await noteOnce($)) ? [...(ran.context ?? []), note] : ran.context
+  const shown = cfg.mode === 'warn' ? ran.result : result
+  return (context === undefined ? { result: shown } : { result: shown, context }) as ToolCallResult
+}
+
+/** True the first time in a session, false after (parallel calls agree through the version check). */
+async function noteOnce($: EngineInterface): Promise<boolean> {
+  const { value, version } = await $.state.get({ plugin: 'secrets-redactor', key: 'noted' })
+  if (value === true) return false
+  const { isSet } = await $.state.set({ plugin: 'secrets-redactor', key: 'noted' }, true, { ifVersion: version })
+  return isSet
 }
 
 function readCfg(options: Readonly<Record<string, unknown>>): Cfg {

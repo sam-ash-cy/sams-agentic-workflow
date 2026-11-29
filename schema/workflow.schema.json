@@ -119,6 +119,28 @@
         "task_skills": {
           "type": "boolean",
           "default": true
+        },
+        "insights": {
+          "type": "boolean",
+          "default": true
+        },
+        "context": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "pipeline": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "stages": {
+          "type": "array",
+          "default": [
+            "grill",
+            "skills",
+            "docs"
+          ]
         }
       }
     },
@@ -317,6 +339,15 @@
         "relaxed"
       ]
     },
+    "automation": {
+      "type": "string",
+      "default": "auto",
+      "enum": [
+        "auto",
+        "assisted",
+        "manual"
+      ]
+    },
     "branch": {
       "type": "object",
       "additionalProperties": false,
@@ -332,6 +363,46 @@
             "branch",
             "worktree",
             "auto"
+          ]
+        },
+        "types": {
+          "type": "array",
+          "default": [
+            "feat",
+            "fix",
+            "hotfix",
+            "plan",
+            "docs",
+            "refactor",
+            "test",
+            "chore",
+            "ci",
+            "perf",
+            "build",
+            "revert",
+            "release"
+          ]
+        },
+        "enforce_names": {
+          "type": "boolean",
+          "default": false
+        },
+        "fast_forward": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "trail": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "default": "soft",
+          "enum": [
+            "soft",
+            "hard"
           ]
         }
       }
@@ -372,7 +443,8 @@
           "enum": [
             "off",
             "suggest",
-            "open"
+            "open",
+            "start"
           ]
         },
         "trivial_max_files": {
@@ -516,6 +588,72 @@
             "ui_verify": {
               "type": "string",
               "default": "mid"
+            },
+            "implementer": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "trivial": {
+                  "type": "string",
+                  "default": ""
+                },
+                "standard": {
+                  "type": "string",
+                  "default": ""
+                },
+                "complex": {
+                  "type": "string",
+                  "default": ""
+                },
+                "critical": {
+                  "type": "string",
+                  "default": ""
+                }
+              }
+            },
+            "reviewer": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "trivial": {
+                  "type": "string",
+                  "default": ""
+                },
+                "standard": {
+                  "type": "string",
+                  "default": ""
+                },
+                "complex": {
+                  "type": "string",
+                  "default": ""
+                },
+                "critical": {
+                  "type": "string",
+                  "default": ""
+                }
+              }
+            },
+            "second_opinion": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "trivial": {
+                  "type": "string",
+                  "default": ""
+                },
+                "standard": {
+                  "type": "string",
+                  "default": ""
+                },
+                "complex": {
+                  "type": "string",
+                  "default": ""
+                },
+                "critical": {
+                  "type": "string",
+                  "default": ""
+                }
+              }
             }
           }
         },
@@ -614,6 +752,42 @@
         }
       }
     },
+    "budgets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "task": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "trivial": {
+              "type": "number",
+              "default": 0
+            },
+            "standard": {
+              "type": "number",
+              "default": 0
+            },
+            "complex": {
+              "type": "number",
+              "default": 0
+            },
+            "critical": {
+              "type": "number",
+              "default": 0
+            }
+          }
+        },
+        "daily_usd": {
+          "type": "number",
+          "default": 0
+        },
+        "max_turns": {
+          "type": "number",
+          "default": 0
+        }
+      }
+    },
     "checks": {
       "type": "object",
       "additionalProperties": {
@@ -642,7 +816,8 @@
           "enum": [
             "off",
             "agent",
-            "review_session"
+            "review_session",
+            "signed"
           ]
         },
         "mode": {

@@ -18,6 +18,9 @@
     "SubagentStop": [
       { "hooks": [{ "type": "command", "command": "bun --no-install \"${CLAUDE_PLUGIN_ROOT}/hooks/run/subagent-hook.ts\"" }] }
     ],
+    "PreCompact": [
+      { "hooks": [{ "type": "command", "command": "bun --no-install \"${CLAUDE_PLUGIN_ROOT}/hooks/run/pre-compact.ts\"" }] }
+    ],
     "SessionStart": [
       { "hooks": [{ "type": "command", "command": "bun --no-install \"${CLAUDE_PLUGIN_ROOT}/hooks/run/session-start.ts\"" }] }
     ],

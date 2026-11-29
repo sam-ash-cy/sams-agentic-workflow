@@ -85,6 +85,35 @@ Defaults are what a fresh `saw init` gives you. "Key" is the setting that contro
 | Automation | Autopilot chains: `needs:` dependencies stack on the previous item's branch; `auto_approve_tiers` runs trivial/standard `[proposed]` items | off (`[]`) | `autopilot.auto_approve_tiers` | autopilot |
 | | Planner: `saw plan "<goal>"` writes ADR drafts, a roadmap and validated `[proposed]` queue items | manual | `[plan]` | `claude` CLI |
 
+## Automation baseline (2.0.0-beta.1)
+
+`automation = "auto"` (the default) turns these on together; `assisted` keeps v1's soft defaults and `manual` turns the automation off. A committed `workflow.toml` can still only tighten guardrails. Details per key: [COMMANDS.md](COMMANDS.md#automation-baseline-keys-200-beta1).
+
+| Feature | `auto` | `assisted` | Key |
+|---|---|---|---|
+| Automation level: one key sets the presets below; keys set in the same layer win | auto | assisted | `automation` |
+| A code prompt opens a full task (rules classifier, no model call); questions, chat and plan mode are skipped; `saw task reclassify` fixes it once | start | open | `routing.auto` |
+| Write-shaped shell commands (`>`, `tee`, `sed -i`, `mv`, `rm`, `git apply`) need an open task | on | on | `routing.mode` |
+| Every enforcement mode hard (routing, verify, tdd, tokens, style, sessions) | hard | soft | `*.mode` |
+| Branch names follow `<type>/<description>` (Conventional Branch: lowercase, digits, hyphens, dots); guard denies `switch -c`, `checkout -b`, `branch`, `worktree add -b` and pushes to other names | on | off | `branch.enforce_names`, `branch.types` |
+| Base branch detected (`gh`, `origin/HEAD`, `main`, `master`), cached a day | auto | main | `branch.base`, `repo.protect.branch` |
+| Fetch and fast-forward the branch at task start (never rebases) | on | off | `branch.fast_forward` |
+| Signed reviews: only a reviewer subagent's verdict, signed at SubagentStop, passes a review check; `saw task record code_review` from the main session doesn't count | signed | off | `verify.require_review_evidence` |
+| Reviewers picked from the diff: code + security (≤10 lines), + scope (≤100), the full set above that or on auth, crypto, secrets and CI paths; `data-reviewer` on migrations, data access and auth; `port-reviewer` when the task has `--port-from` | on | n/a | `agents/*-reviewer.md` |
+| Read-only reviewers: write-shaped Bash from a reviewer agent is denied, and a reviewer that edited files isn't signed | on | on | |
+| Stop block cap written to Claude Code's settings by `saw sync` | 3 | Claude Code's default | `verify.stop_block_cap` |
+| Commit and push to a convention-named feature branch without asking (never the base branch, never force); `gh pr create` asks; merge, deploy and publish stay denied | allow | v1 levels | `autonomy.actions.commit`, `autonomy.actions.push`, `safety.push` |
+| `saw sync` writes the matching Claude Code allow, ask and deny rules (tracked in `.saw/permission-rules.json`) and the global CLAUDE.md branch-types line | on | on | |
+| Trail first: raw grep, cat and `sed -n` on source are denied until a trail call has run in the task; a warning on every prompt while trail is missing | hard (`features.trail` when `trail` is on PATH) | soft | `trail.mode`, `features.trail` |
+| Model pairing by tier (D28): implementer, reviewer, second opinion on critical | on | v1 roles | `models.roles.implementer.<tier>`, `models.roles.reviewer.<tier>`, `models.roles.second_opinion.critical` |
+| Cost caps for headless runs (0 = none) | 1 / 5 / 15 / 30 USD per task, 50 USD a day, 200 turns | 0 | `budgets.task.<tier>`, `budgets.daily_usd`, `budgets.max_turns` |
+| `.gitignore` hygiene on `init`, `doctor --fix` and `task start` (`.saw/`, `workflow.local.toml`, `.claude/settings.local.json`, `graft/`, `.trail/cache/`); `doctor --fix --untrack` untracks a committed `.saw/` | on | on | |
+| Compaction keeps the task: PreCompact prints the task, its step and the open review findings; SessionStart after a compact puts them back; the context nudge asks for `/compact`, not a handoff | on | handoff nudge | `features.compact_nudge` |
+| Merged feature groups: `insights` (retro, metrics, audit), `context` (style_hook, compact_nudge, budgets), `recommend` (also skill_finder) | on | on | `features.insights`, `features.context`, `features.recommend` |
+| Pipeline stages in place of the grilling, task_skills and docs_step toggles | grill, skills, docs | same | `pipeline.stages` |
+| Opt-in mod features (moving out to mods) | off | on | `features.obsidian`, `features.about_me`, `features.advisor` (`brag`, `unslop` already off) |
+| Deprecated, removed in plan 03: `saw split`, `[review_session]` / `saw review-session`, the implementer agent; `saw migrate` names them and session start says so once | warns | warns | `features.implementer`, `review_session.enabled` |
+
 ## Mods
 
 Add-ons, each its own plugin in this marketplace: `claude plugin install <name>@sams-agentic-workflow`. The bootstrap and `/workflow-setup` install `dashboard-pane` for everyone, and `saw doctor` reports it missing as a problem. The rest are optional.
@@ -95,7 +124,7 @@ Add-ons, each its own plugin in this marketplace: `claude plugin install <name>@
 | `workflow-pane` | a pane beside the chat: current tier, playbook, verification label and which checks passed or are missing; "no task open" in a saw project with none |
 | `dashboard-pane` | **installed by default.** The settings dashboard in a pane beside the chat (`/dashboard-pane`): switch settings and mods and manage projects; starts its own local server and stops it when the pane closes |
 | `render` | themed rendering of replies: tables, headings, code, mermaid, charts (based on prismantis, MIT) |
-| `secrets-redactor` | hides secrets, emails and IPs in tool output behind placeholders; blocks hardcoded secrets in edits |
+| `secrets-redactor` | hides secrets, emails and IPs in tool output behind placeholders; blocks hardcoded secrets in edits. Only random-looking literals count as secrets, never code (calls, names, member chains); the placeholder note is shown once per session |
 | `context-guard` | warns as context fills; past a limit, holds new prompts until you hand off |
 | `context-saver` | trims long command output (full copy kept), skips repeat reads, steers compaction |
 | `guardrail-hook` | blocks commits on auto-generated branch names and commit messages with AI attribution |

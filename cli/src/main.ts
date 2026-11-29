@@ -8,13 +8,17 @@ import { DEFAULTS, type Table, type Value } from "./defaults";
 import { readIfExists } from "./fs";
 import { syncAgents, syncSession } from "./agents";
 import { resume, resumeHint, writeCard } from "./resume";
+import { compactKeep, compactRestore } from "./compact";
+import { pluginDrift } from "./plugin-version";
+import { DEPRECATED_COMMANDS, formatMigration, migrate, migrationHint } from "./migrate";
 import { syncCompact } from "./autocompact";
 import { AGENTS, checkAdapters, installAdapters } from "./adapters";
 import { syncVault, vaultPath } from "./vault";
 import { budgetHook, contextHook, routerNudge } from "./context";
 import { planModelWarning } from "./model-guard";
-import { applyBranch, branchSettings, currentBranch, markWorktreeTask, planBranch } from "./branch";
+import { applyBranch, branchSettings, currentBranch, fastForward, fastForwardOn, markWorktreeTask, planBranch } from "./branch";
 import { guardHook, readOnlyGuard, unreadableSettingsGuard } from "./guard";
+import { trailWarning } from "./trail";
 import { sessionHook, UNITS } from "./sessions";
 import { recordReview, reviewApplies, reviewArgv, reviewBrief, writeChange, type ReviewSettings } from "./review-session";
 import { effectiveStyle, styleCheck, styleLine, TONES } from "./style";
@@ -30,7 +34,8 @@ import { compare, formatAb, runAb, summarise, type Comparison, type EvalRunner, 
 import { failureCandidates } from "./failures";
 import { configSuggestions, readProposals, retro } from "./retro";
 import { companionWarnings, compareUrl, pin, readLock, readSyncedPluginNames, verifyLock } from "./deps";
-import { initProject, uninstall, upgrade, workspaceRepos, type ChangeReport, type InitReport } from "./init";
+import { ensureGitignore, initProject, trackedSaw, uninstall, upgrade, workspaceRepos, type ChangeReport, type InitReport } from "./init";
+import { spawnSync } from "node:child_process";
 import { lintContext, lintMemory } from "./lint";
 import { docsNudge, docsStatus, REFRESH_BRIEF } from "./docs";
 import { outline } from "./outline";
@@ -44,9 +49,11 @@ import { formatHook, runCheck, TRUSTED_LAYERS } from "./run";
 import { checkMods, DEFAULT_MODS, listMods } from "./mods";
 import { addProject, inspectProject, listProjects, registerProject, removeProject } from "./projects";
 import { verifyMode } from "./verify-guard";
-import { acceptanceLine, acceptanceProblem, addAcceptance, currentTask, endTask, gate, gitStatusHash, isSawProject, markUntaskedEdit, noteUnverifiedExit, noChecksWarning, pickTier, recordCheck, recordVerifiedTree, retierTask, reviewEvidence, statusProblems, setPhase, staleMessage, staleTask, startTask, storedTreeHash, storeTreeHash, takeUnverifiedExit, taskReport, writeStatusFile, taskStatus, taskSkills, taskSteps, type Status, editOpensProvisional, openProvisional } from "./task";
+import { acceptanceLine, acceptanceProblem, addAcceptance, currentTask, endTask, gate, gitStatusHash, isSawProject, markUntaskedEdit, noteUnverifiedExit, noChecksWarning, pickTier, recordCheck, recordVerifiedTree, reclassifyTask, retierTask, reviewEvidence, statusProblems, setPhase, staleMessage, staleTask, startTask, storedTreeHash, storeTreeHash, takeUnverifiedExit, taskReport, writeStatusFile, taskStatus, taskSkills, taskSteps, type Status, editOpensProvisional, openProvisional } from "./task";
 import { routingMode } from "./routing-guard";
 import { subagentHook } from "./subagent";
+import { signedMode, signReview } from "./signed-review";
+import { syncBranchTypes, syncPermissionRules, syncStopCap } from "./sync-rules";
 import { patchToml, readToml, stringifyToml } from "./toml";
 import { applyProfile, parseProfiles } from "./profiles";
 import { aboutHook, aboutPaths, createAbout, type AboutScope } from "./about-me";
@@ -72,7 +79,7 @@ const USAGE = `usage: saw <command>
   deps list | verify [--strict]      pinned third-party skills (deps.lock.toml)
   deps diff <name> <sha>             compare URL to review before updating a pin
   deps pin <name> <sha> --reviewed-by <who>
-  task start --tier <t> --playbook <p> [--tone <t>] [--max-words <n>] [--unit phase|stage|feature --unit-id <name>] [--accept "<criterion>"]...   open a task (the router does this); --accept, repeatable: acceptance criteria, numbered from 1
+  task start --tier <t> --playbook <p> [--tone <t>] [--max-words <n>] [--unit phase|stage|feature --unit-id <name>] [--accept "<criterion>"]... [--port-from <repo>]   open a task (the router does this); --accept, repeatable: acceptance criteria, numbered from 1; --port-from: the source repo the work ports from (adds port-reviewer)
   task accept add "<criterion>"     add an acceptance criterion to the open task
   task adhoc [--playbook <p>]        open a trivial task for a one-off edit (same as task start --tier trivial)
   task phase plan|implement|review  mark where the open task is (implement: the main session can't edit source when features.implementer is on)
@@ -84,6 +91,7 @@ const USAGE = `usage: saw <command>
   repo plan|apply [--repo o/n] [--yes]   GitHub settings from [repo]: diff, then apply only with --yes and re-verify
   outline <file>                     signatures with line numbers (when Trail is off)
   task retier <tier>                 change the open task's tier (keeps its checks; never below what the diff needs)
+  task reclassify --tier <t> --playbook <p>   fix a task opened from the prompt (once per task)
   task end [--tokens <n>] [--reason "<why>"]   close the task and append its metrics (.saw/metrics.jsonl); --reason is required unless it is Verified
   dashboard [--serve [--port <n>]]   write the static metrics page (and the Obsidian note if set); --serve: live page on 127.0.0.1
   adoption [--features] [--since <days>] [--json] is the workflow used? (--features: trigger count per feature and mod) tasks opened vs Stops, denials, unverified exits, tiers
@@ -99,11 +107,13 @@ const USAGE = `usage: saw <command>
   release [patch|minor|major|<x.y.z>] [--pre <id>] [--dry-run] [--all] [--allow-branch]   (on main; release.flow=release-branch: release/vX.Y.Z or hotfix/*)
                                      bump every manifest, write CHANGELOG.md and commit (never pushes; tag on main after the merge)
   release tag [--dry-run] [--allow-branch]   on main after the release merge: annotated vX.Y.Z tag from CHANGELOG.md (never pushes)
-  split <plan.md> [--dry-run]        one worktree + branch per step heading that names a branch ("feat/x" in backticks), its brief in .saw/brief.md
+  migrate [--dry-run] [--global]     rewrite merged settings (insights, context, recommend, pipeline.stages) and name deprecated ones
+  split <plan.md> [--dry-run]        (deprecated: saw org run in plan 03) one worktree + branch per step heading that names a branch ("feat/x" in backticks), its brief in .saw/brief.md
   release notes <tag> | verify <tag> one version's changelog section; check a tag matches every manifest (CI)
   sanitize [--history]               before going public: secrets, home paths, emails and your own names in published files (--history: in every commit)
   context                            UserPromptSubmit hook: suggest /compact as context fills; warn on the task's token budget
   guard                              PreToolUse hook: enforce [safety] and [autonomy] on shell commands and file edits, models.roles on saw agent calls
+  pre-compact                        PreCompact hook: print the task, its step and the open review findings the summary must keep
   session-start                      SessionStart hook: warn when the session's model isn't models.roles.plan
   format-hook                        PostToolUse hook: run checks.format after each edit
   review-session brief|run [--dry-run]|record <file> --unit <kind> --unit-id <name>   independent read-only review of a unit ([review_session])
@@ -119,7 +129,7 @@ global flag: --set key=value         per-task override (repeatable)`;
 interface Args {
   positional: string[];
   flags: Set<string>;
-  scope: Exclude<Layer, "default" | "override" | `enforcement=${string}`>;
+  scope: Exclude<Layer, "default" | "override" | `enforcement=${string}` | `automation=${string}`>;
   // Whether --scope was given (saw recommend add then passes it on).
   scoped: boolean;
   overrides: Record<string, Value>;
@@ -128,7 +138,7 @@ interface Args {
   accepts: string[];
 }
 
-const VALUE_FLAGS = ["--runs", "--repo", "--pr", "--tier", "--playbook", "--note", "--plugin-dir", "--reviewed-by", "--type", "--tokens", "--case", "--agents", "--tone", "--max-words", "--unit", "--unit-id", "--port", "--report", "--pre", "--base", "--reason", "--since", "--workspace"];
+const VALUE_FLAGS = ["--runs", "--repo", "--pr", "--tier", "--playbook", "--note", "--plugin-dir", "--reviewed-by", "--type", "--tokens", "--case", "--agents", "--tone", "--max-words", "--unit", "--unit-id", "--port", "--report", "--pre", "--base", "--reason", "--since", "--workspace", "--port-from"];
 const PLUGIN_ROOT = join(import.meta.dir, "..", "..");
 
 function parseArgs(argv: string[]): Args {
@@ -167,6 +177,9 @@ function printReport(report: InitReport, dryRun: boolean): void {
 }
 
 export function repoCommand(config: Table, sub: "plan" | "apply", args: Args, run: Gh = gh): number {
+  // repo.protect.branch = "auto" protects the detected base.
+  const raw = config.repo as { protect: { branch: string } };
+  if (raw.protect.branch === "auto") config = { ...config, repo: { ...(config.repo as Table), protect: { ...(raw.protect as unknown as Table), branch: baseBranch(config) } } };
   const c = config.repo as { enabled: boolean; protect: { branch: string } };
   if (!c.enabled) return fail("repo.enabled is false; set it in workflow.toml to manage GitHub settings");
   try {
@@ -206,7 +219,7 @@ function printChanges(head: string, doneLabel: string, keptLabel: string, r: Cha
   return 0;
 }
 
-const HOOKS = ["guard", "gate", "context", "format-hook", "session-hook", "style-check", "failure-hook", "session-start", "subagent-hook"];
+const HOOKS = ["guard", "gate", "context", "format-hook", "session-hook", "style-check", "failure-hook", "session-start", "subagent-hook", "pre-compact"];
 
 // Hook payloads arrive on stdin. In-process callers (the test suite) set a fixed
 // payload instead: reading fd 0 there waits forever when the runner's stdin is a
@@ -249,7 +262,9 @@ export function run(argv: string[], cwdArg?: string): number {
       // No payload: nothing to check; unreadable settings still ask below.
     }
     const fast = readOnlyGuard(guardInput);
-    if (fast !== null) {
+    // Grep during a task also answers to trail.mode (trail.ts), which needs the settings.
+    const trailCheck = fast === undefined && guardInput.tool_name === "Grep" && currentTask(cwd) !== undefined;
+    if (fast !== null && !trailCheck) {
       if (fast) console.log(JSON.stringify(fast));
       return 0;
     }
@@ -378,6 +393,18 @@ export function run(argv: string[], cwdArg?: string): number {
     return problems ? 1 : 0;
   }
   if (command === "doctor") {
+    // --fix: repair .gitignore; --untrack (the user said yes) also untracks .saw files.
+    if (args.flags.has("--fix")) {
+      const added = ensureGitignore(cwd);
+      if (added.length) console.log(`fixed: .gitignore (+ ${added.join(", ")})`);
+    }
+    const tracked = trackedSaw(cwd);
+    if (tracked.length && args.flags.has("--fix") && args.flags.has("--untrack")) {
+      const r = spawnSync("git", ["rm", "-r", "-q", "--cached", "--", ".saw"], { cwd, encoding: "utf8", timeout: 15000 });
+      console.log(r.status === 0 ? `fixed: untracked ${tracked.length} .saw file(s) (commit the removal)` : `could not untrack .saw: ${r.stderr.trim()}`);
+    } else if (tracked.length) {
+      console.log(`warning: git tracks ${tracked.length} file(s) under .saw/ (saw's local state); ask the user, then run saw doctor --fix --untrack (git rm -r --cached .saw)`);
+    }
     const weakened = weakenedSafety(resolved);
     for (const w of weakened) console.log(`weakened guardrail: ${w}`);
     const lint = lintContext(cwd, resolved.config);
@@ -497,6 +524,16 @@ export function run(argv: string[], cwdArg?: string): number {
       for (const w of c.warnings) console.log(`  warn ${w}`);
       const keys = [...Object.entries(c.set).map(([k, v]) => `${k}=${v}`), ...c.removed.map((k) => `${k} removed`)];
       if (keys.length) console.log(`  autocompact ${keys.join(" ")}${c.changed ? (dryRun ? ` (would write ${target})` : ` (wrote ${target})`) : ""}`);
+      const cap = syncStopCap(target, global ? join(dirname(paths.global), "stop-cap.json") : join(cwd, ".saw", "stop-cap.json"), config, dryRun);
+      const rules = syncPermissionRules(target, global ? join(dirname(paths.global), "permission-rules.json") : join(cwd, ".saw", "permission-rules.json"), config, dryRun);
+      for (const r of rules.added) console.log(`  rule ${r}${dryRun ? " (would add)" : " (added)"}`);
+      for (const r of rules.removed) console.log(`  rule ${r}${dryRun ? " (would remove)" : " (removed)"}`);
+      const fragment = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "saw-workflow.md");
+      // The fragment is read by every project: its types come from the global layer only.
+      const globalOnly = global ? config : resolve(cwd, args.overrides, { global: paths.global, project: none, local: none }).config;
+      if (syncBranchTypes(fragment, globalOnly, dryRun).changed) console.log(`  branch types${dryRun ? " (would write" : " (wrote"} ${fragment})`);
+      if (cap.kept) console.log(`  stop block cap ${cap.kept} (set by you in ${target}; left as is)`);
+      else if (cap.changed) console.log(`  stop block cap ${cap.cap ?? "(Claude Code default)"}${dryRun ? ` (would write ${target})` : ` (wrote ${target}; restart to apply)`}`);
     } catch (e) {
       return fail((e as Error).message);
     }
@@ -657,13 +694,15 @@ export function run(argv: string[], cwdArg?: string): number {
     }
     const budget = budgetHook(cwd, resolved.config, currentTask(cwd), input);
     if (budget) logEvent(cwd, resolved.config, "warn", "budget", String(budget.systemMessage));
-    const nudge = routerNudge(cwd, resolved.config, typeof (input as { prompt?: unknown }).prompt === "string" ? (input as { prompt: string }).prompt : undefined);
+    const nudge = routerNudge(cwd, resolved.config, typeof (input as { prompt?: unknown }).prompt === "string" ? (input as { prompt: string }).prompt : undefined, input as { permission_mode?: unknown });
+    const missingTrail = trailWarning(resolved.config);
+    const trailOut = missingTrail ? { systemMessage: `saw: ${missingTrail}`, hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: `[saw trail] ${missingTrail}` } } : undefined;
     const auto = currentTask(cwd);
     if (auto?.provisional) logEvent(cwd, resolved.config, "info", "tier", `${auto.tier} / ${auto.playbook} (provisional, routing.auto)`, { tier: auto.tier, playbook: auto.playbook, provisional: true });
     if (nudge) logEvent(cwd, resolved.config, "info", "nudge", "no saw task open: pointed the agent at the router skill");
     const rec = recommendHook(cwd, resolved.config, input);
     if (rec) logEvent(cwd, resolved.config, "info", "recommend", "suggested MCP servers or skills for this prompt");
-    const outs = [nudge, contextHook(cwd, resolved.config, input), budget, rec].filter((o) => o !== undefined);
+    const outs = [trailOut, nudge, contextHook(cwd, resolved.config, input), budget, rec].filter((o) => o !== undefined);
     if (outs.length === 1) console.log(JSON.stringify(outs[0]));
     else if (outs.length > 1) {
       // One hook, one JSON object: join the nudges.
@@ -679,6 +718,19 @@ export function run(argv: string[], cwdArg?: string): number {
     const r = resume(cwd);
     for (const l of r.lines) console.log(l);
     return r.ok ? 0 : 1;
+  }
+  // PreCompact: plain stdout, the lines the compaction summary must keep. Never blocks.
+  if (command === "pre-compact") {
+    try {
+      const keep = isSawProject(cwd) ? compactKeep(cwd, resolved.config) : undefined;
+      if (keep) {
+        console.log(keep);
+        logEvent(cwd, resolved.config, "info", "compact", "printed the task state for the compaction summary");
+      }
+    } catch {
+      // Compaction must go on whatever saw's state is.
+    }
+    return 0;
   }
   if (command === "session-start") {
     let input = {};
@@ -696,7 +748,10 @@ export function run(argv: string[], cwdArg?: string): number {
     const missing = companionWarnings(existsSync(installed) ? readFileSync(installed, "utf8") : undefined, resolved.config.features as Record<string, boolean>, readSyncedPluginNames(join(dirname(installed), "synced"))).map((m) => `saw: ${m}`);
     for (const m of missing) logEvent(cwd, resolved.config, "warn", "plugin.companion", m);
     const source = (input as { source?: string }).source;
-    const hint = resumeHint(cwd, source);
+    // A stale plugin snapshot: once, at the start of a session.
+    const drift = source === undefined || source === "startup" ? pluginDrift(claudeConfigDir(), ownVersion()) : undefined;
+    if (drift) missing.push(`saw: ${drift}`);
+    const hint = resumeHint(cwd, source) ?? (isSawProject(cwd) ? compactRestore(cwd, resolved.config, source) : undefined);
     // Baseline for the Stop gate: a working tree that differs later was changed without an edit hook (shell writes).
     const sid = (input as { session_id?: string }).session_id;
     const tree = sid && isSawProject(cwd) ? gitStatusHash(cwd) : undefined;
@@ -711,8 +766,15 @@ export function run(argv: string[], cwdArg?: string): number {
     const noChecks = isSawProject(cwd) && (source === undefined || source === "startup") ? noChecksWarning(resolved.config) : undefined;
     const noChecksLine = noChecks ? `saw: ${noChecks}` : undefined;
     const unverifiedLine = unverified ? `saw: the last ${unverified.tier}/${unverified.playbook} task was closed ${unverified.label} (${unverified.at.slice(0, 16).replace("T", " ")}): ${unverified.reason}` : undefined;
-    const context = [(warning?.hookSpecificOutput as { additionalContext?: string } | undefined)?.additionalContext, about, hint, staleLine, unverifiedLine, noChecksLine, ...missing, unset].filter(Boolean).join("\n\n");
-    const systemMessage = [warning?.systemMessage, staleLine, unverifiedLine, noChecksLine, ...missing, unset].filter(Boolean).join("\n") || undefined;
+    // Old or deprecated settings: once, at the start of a session.
+    let migrateLine: string | undefined;
+    try {
+      migrateLine = isSawProject(cwd) && (source === undefined || source === "startup") ? migrationHint(layerPaths(cwd)) : undefined;
+    } catch {
+      // An unreadable settings file is doctor's business, not session-start's.
+    }
+    const context = [(warning?.hookSpecificOutput as { additionalContext?: string } | undefined)?.additionalContext, about, hint, staleLine, unverifiedLine, noChecksLine, migrateLine, ...missing, unset].filter(Boolean).join("\n\n");
+    const systemMessage = [warning?.systemMessage, staleLine, unverifiedLine, noChecksLine, migrateLine, ...missing, unset].filter(Boolean).join("\n") || undefined;
     if (context || systemMessage) console.log(JSON.stringify({ systemMessage, hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } }));
     return 0;
   }
@@ -728,6 +790,14 @@ export function run(argv: string[], cwdArg?: string): number {
       // No payload: nothing to record.
     }
     subagentHook(cwd, resolved.config, input);
+    // Only signed mode uses the records; a signing error must not fail the hook.
+    if (signedMode(resolved.config)) {
+      try {
+        signReview(cwd, resolved.config, input);
+      } catch (e) {
+        logEvent(cwd, resolved.config, "warn", "review.unsigned", `signing failed: ${(e as Error).message}`);
+      }
+    }
     return 0;
   }
   if (command === "failure-hook") {
@@ -792,7 +862,14 @@ export function run(argv: string[], cwdArg?: string): number {
     console.log(problems.length ? `saw memory lint: ${problems.length} problem(s)` : "saw memory lint: ok");
     return problems.length ? 1 : 0;
   }
+  if (command === "migrate") {
+    const dry = args.flags.has("--dry-run");
+    const ms = migrate(layerPaths(cwd), dry, args.flags.has("--global") ? ["project", "local", "global"] : ["project", "local"]);
+    for (const line of formatMigration(ms, dry)) console.log(line);
+    return 0;
+  }
   if (command === "split") {
+    console.error(`saw: ${DEPRECATED_COMMANDS.split}`);
     if (!sub || !existsSync(sub)) return fail("usage: saw split <plan.md> [--dry-run]");
     const split = parseSplit(readFileSync(sub, "utf8"));
     if (split.problems.length) {
@@ -800,7 +877,7 @@ export function run(argv: string[], cwdArg?: string): number {
       return 1;
     }
     const units = planSplit(split, cwd);
-    const base = ((resolved.config.branch ?? {}) as { base?: string }).base || "main";
+    const base = branchSettings(resolved.config, cwd).base;
     if (args.flags.has("--dry-run")) {
       for (const u of units) console.log(`would add ${u.path} on ${u.branch} (${u.title})`);
       return 0;
@@ -865,7 +942,10 @@ export function run(argv: string[], cwdArg?: string): number {
     console.log(findings.length ? `saw sanitize: ${findings.length} finding(s)` : "saw sanitize: ok");
     return findings.length ? 1 : 0;
   }
-  if (command === "review-session") return reviewSessionCommand(cwd, resolved.config, args);
+  if (command === "review-session") {
+    console.error(`saw: ${DEPRECATED_COMMANDS["review-session"]}`);
+    return reviewSessionCommand(cwd, resolved.config, args);
+  }
   if (command === "autopilot") return autopilotCommand(cwd, resolved.config, weakenedSafety(resolved), args);
   if (command === "plan") return planCommand(cwd, resolved.config, args);
   if (command === "style") {
@@ -1052,7 +1132,14 @@ function taskCommand(cwd: string, config: Table, args: Args): number {
       const playbook = args.values.playbook ?? "feature";
       if (playbook === "audit" && !(config.features as Record<string, boolean>).audit) return fail("features.audit is off");
       const tier = pickTier(config, args.values.tier);
-      const bs = branchSettings(config);
+      const ignored = ensureGitignore(cwd);
+      if (ignored.length) console.log(`gitignore: added ${ignored.join(", ")}`);
+      if (fastForwardOn(config)) {
+        const ff = fastForward(cwd);
+        if (ff.moved) console.log(`branch: fast-forwarded ${ff.moved} commit(s)`);
+        if (ff.problem) console.log(`branch: not up to date: ${ff.problem}`);
+      }
+      const bs = branchSettings(config, cwd);
       const plan = planBranch(bs, tier, currentBranch(cwd), args.values.branch, !!(config.features as Record<string, boolean>).worktrees, cwd);
       if (plan.reason && sub === "start") return fail(`branch_guard: ${plan.reason}`);
       const moved = applyBranch(plan, bs, cwd);
@@ -1061,7 +1148,7 @@ function taskCommand(cwd: string, config: Table, args: Args): number {
       const t = startTask(plan.action === "worktree" && plan.path ? plan.path : cwd, tier, playbook, {
         tone,
         max_words: rawCap === undefined ? undefined : Number(rawCap),
-      }, args.accepts);
+      }, args.accepts, args.values["port-from"]);
       if (plan.action === "worktree" && plan.path && plan.name) markWorktreeTask(cwd, plan.path, plan.name);
       registerProject(cwd);
       console.log(`task: ${t.tier} / ${t.playbook} · ${styleLine(effectiveStyle(config, t))}`);
@@ -1116,6 +1203,14 @@ function taskCommand(cwd: string, config: Table, args: Args): number {
       console.log(`steps: ${taskSteps(config, t.tier, t.playbook).join(" · ")}`);
       return 0;
     }
+    if (sub === "reclassify") {
+      const tier = args.values.tier ?? task.tier;
+      const t = reclassifyTask(cwd, config, tier, args.values.playbook ?? task.playbook);
+      console.log(`task: ${t.tier} / ${t.playbook} (reclassified from ${task.tier} / ${task.playbook}; no more changes this task)`);
+      logEvent(cwd, config, "info", "tier", `reclassify ${task.tier}/${task.playbook} -> ${t.tier}/${t.playbook}`, { tier: t.tier, playbook: t.playbook, from: task.tier, retier: true });
+      console.log(`steps: ${taskSteps(config, t.tier, t.playbook).join(" · ")}`);
+      return 0;
+    }
     if (sub === "phase" && name) {
       setPhase(cwd, name);
       console.log(`phase: ${name}`);
@@ -1154,7 +1249,7 @@ function taskCommand(cwd: string, config: Table, args: Args): number {
     }
     if (sub === "pr-body") {
       // The commits since the base branch, then the verification section: pipe to gh pr create --body-file -.
-      const base = args.values.base || `origin/${((config.branch ?? {}) as { base?: string }).base || "main"}`;
+      const base = args.values.base || `origin/${branchSettings(config, cwd).base}`;
       if (!SAFE_REF.test(base.replace(/^origin\//, ""))) return fail(`"${base}" is not a branch name`);
       console.log(prBody(commitsSince(cwd, base), taskReport(cwd, config, task)));
       return 0;
@@ -1479,7 +1574,18 @@ function checkPlugin(config: Table): string[] {
   const mods = proc.exitCode === 0 ? modsReport(out, modNames(), process.env.CLAUDE_CODE_ENTRYPOINT) : { lines: [], problems: [] };
   for (const l of mods.lines) console.log(`  ${l}`);
   for (const m of mods.problems) console.error(`problem: ${m}`);
+  const drift = pluginDrift(claudeConfigDir(), ownVersion());
+  if (drift) console.log(`warning: ${drift}`);
   return [...(problem ? [problem] : []), ...mods.problems];
+}
+
+const claudeConfigDir = (): string => process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
+function ownVersion(): string | undefined {
+  try {
+    return (JSON.parse(readFileSync(join(PLUGIN_ROOT, "package.json"), "utf8")) as { version?: string }).version;
+  } catch {
+    return undefined;
+  }
 }
 
 // run() returns this when a server is running: the entrypoint must not exit.

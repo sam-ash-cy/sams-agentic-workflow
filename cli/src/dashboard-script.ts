@@ -112,7 +112,7 @@ export const SCRIPT = String.raw`
   function applyRow(el, row) {
     el._row = row;
     var c = el.querySelector(".ctl > *"), blocked = row.blocked || [];
-    var src = row.source.indexOf("enforcement=") === 0 ? "enforcement preset" : (SOURCE[row.source] || row.source);
+    var src = row.source.indexOf("enforcement=") === 0 ? "enforcement preset" : row.source.indexOf("automation=") === 0 ? "automation preset" : (SOURCE[row.source] || row.source);
     el.querySelector(".from").textContent = "from " + src;
     el.querySelector("button.link").hidden = row.layer === undefined || !S.writable;
     var locked = row.type === "boolean" && blocked.indexOf(!c.checked) >= 0;

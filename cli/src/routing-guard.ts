@@ -26,3 +26,31 @@ export function routingEdit(config: Table, filePath: string | undefined, cwd: st
     reason: `routing: no task is open. Use the router skill to classify the work, then run \`saw task start --tier <t> --playbook <p>\` (or \`saw task adhoc\` for a one-off edit), then edit ${rel} (or set routing.mode soft)`,
   };
 }
+
+// Shell commands that change files: a redirect into a file (not a descriptor or
+// /dev/null), tee, sed -i, mv, rm, git apply. Quoted text is data, so it is blanked
+// first ("a > b" in an echo is not a redirect).
+const WRITE_SHAPED = [
+  /(^|[^\d&<>-])\d?>>?\s*(?!&|\/dev\/null\b)[^\s&|;]/,
+  /(^|[;&|(]\s*)(tee|mv|rm|rmdir|truncate)\b/,
+  /(^|[;&|(]\s*)sed\s+(-[a-zA-Z]*i|--in-place)/,
+  /(^|[;&|(]\s*)git\s+apply\b/,
+];
+
+export function writeShaped(command: string): boolean {
+  const bare = command.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, "Q").trim();
+  return WRITE_SHAPED.some((re) => re.test(bare));
+}
+
+// routing.mode hard: write-shaped Bash needs an open task, like an edit does.
+export function routingBash(config: Table, command: string, cwd: string, sessionId?: string): { decision: "deny"; reason: string } | undefined {
+  if (routingMode(config) !== "hard" || !writeShaped(command)) return undefined;
+  if (!((config.features ?? {}) as Record<string, boolean>).verify_hook || !isSawProject(cwd)) return undefined;
+  const stale = staleTask(cwd, sessionId);
+  if (stale) return { decision: "deny", reason: `routing: ${staleMessage(stale)}, then run it (or set routing.mode soft)` };
+  if (currentTask(cwd)) return undefined;
+  return {
+    decision: "deny",
+    reason: "routing: no task is open, and this command changes files. Run `saw task start --tier <t> --playbook <p>` (or `saw task adhoc` for a one-off), then run it (or set routing.mode soft)",
+  };
+}

@@ -12,6 +12,7 @@ import { statePath as sessionFile } from "./session-state";
 import { advisorModel } from "./skills";
 import { branchSettings } from "./branch";
 import { readReviews, reportVerdict, reviewBudget, signatureValid, type ReviewSettings } from "./review-session";
+import { maxReviewRounds, REVIEW_CHECKS, REVIEWER_CHECKS, reviewerAdvice, reviewRounds, selectReviewers, signedMode, signedVerdict, type Reviewers } from "./signed-review";
 
 export const TIERS = ["trivial", "standard", "complex", "critical"] as const;
 export const PHASES = ["plan", "implement", "review"] as const;
@@ -38,9 +39,14 @@ export interface Task {
   // Opened by routing.auto = "open" from the prompt alone: the agent confirms it with
   // saw task retier or saw task start before the verify guard lets a commit through.
   provisional?: boolean;
+  // routing.auto = "start": the tier and playbook came from the prompt rules, and
+  // saw task reclassify may change them once (set when it has).
+  reclassified?: boolean;
   // Acceptance criteria of the item being built (saw task start --accept, saw task
   // accept add), numbered from 1; each is recorded as check accept:<n>.
   accept?: string[];
+  // The source repository the work ports from (saw task start --port-from): adds the port reviewer.
+  port_from?: string;
 }
 
 export interface CheckResult {
@@ -57,7 +63,7 @@ export type Label = "Verified" | "Partially verified" | "Not verified" | "Blocke
 
 const dir = (cwd: string): string => join(cwd, ".saw");
 
-export function startTask(cwd: string, tier: string, playbook: string, style?: Task["style"], accept: string[] = []): Task {
+export function startTask(cwd: string, tier: string, playbook: string, style?: Task["style"], accept: string[] = [], portFrom?: string): Task {
   if (!(TIERS as readonly string[]).includes(tier)) throw new Error(`tier must be one of ${TIERS.join(" | ")}`);
   if (!(PLAYBOOKS as readonly string[]).includes(playbook)) throw new Error(`playbook must be one of ${PLAYBOOKS.join(" | ")}`);
   const task: Task = { tier, playbook, started: new Date().toISOString(), from: checkLines(cwd).length };
@@ -69,6 +75,10 @@ export function startTask(cwd: string, tier: string, playbook: string, style?: T
   const criteria = accept.map(oneLine);
   if (criteria.some((a) => !a)) throw new Error("--accept needs a non-empty criterion");
   if (criteria.length) task.accept = criteria;
+  if (portFrom !== undefined) {
+    if (!portFrom.trim()) throw new Error("--port-from needs a repository");
+    task.port_from = portFrom.trim();
+  }
   mkdirSync(dir(cwd), { recursive: true });
   writeFileSync(join(dir(cwd), "task.json"), JSON.stringify(task, null, 2) + "\n");
   rmSync(join(dir(cwd), "untasked-edits"), { force: true });
@@ -375,7 +385,7 @@ export function taskSteps(config: Table, tier: string, playbook = "feature"): st
 
 // Checks judged by the agent and recorded with `saw task record`; every other
 // check needs a command in [checks] and only counts when `saw run` ran it.
-export const JUDGEMENT_CHECKS = ["code_review", "security_review", "threat_model", "rollback_plan", "docs", "advisor"];
+export const JUDGEMENT_CHECKS = ["code_review", "security_review", "scope_review", "data_review", "port_review", "threat_model", "rollback_plan", "docs", "advisor"];
 
 export interface Status {
   label: Label;
@@ -390,7 +400,15 @@ export interface Status {
   floor?: string;
   // The task's acceptance criteria (absent when it has none): one failing blocks, one unrecorded keeps it from Verified.
   acceptance?: Acceptance[];
+  // verify.require_review_evidence = "signed": the reviewers this diff needs, and the ones skipped and why.
+  reviewers?: Reviewers;
+  // verify.max_review_rounds reached without a pass: no longer held by saw; the owner decides at commit.
+  capped?: string[];
 }
+
+// Only reviews past verify.max_review_rounds keep the task from Verified.
+export const onlyCapped = (s: Status): boolean =>
+  !!s.capped?.length && !s.failed.length && !s.missing.length && !s.unconfigured.length && !s.floor && !(s.acceptance ?? []).some((a) => a.result !== "pass");
 
 // verify.allow_unconfigured: checks that may have no command without blocking Verified.
 const allowUnconfigured = (config: Table): string[] => {
@@ -403,10 +421,31 @@ export function taskStatus(cwd: string, config: Table, task: Task): Status {
   const commands = (config.checks ?? {}) as Record<string, string>;
   const allowed = allowUnconfigured(config);
   const status: Status = { label: "Verified", passed: [], failed: [], missing: [], unconfigured: [], waived: [] };
-  for (const name of taskChecks(config, task.tier, task.playbook)) {
+  const signed = signedMode(config);
+  let names = taskChecks(config, task.tier, task.playbook);
+  if (signed) {
+    // The diff decides which reviewers sign; the tier's code_review / security_review entries give way to them.
+    status.reviewers = selectReviewers(cwd, config, task);
+    names = [...names.filter((n) => !REVIEW_CHECKS.includes(n)), ...status.reviewers.checks];
+  }
+  for (const name of names) {
     const mechanical = !JUDGEMENT_CHECKS.includes(name) && !name.startsWith("skill:");
     if (mechanical && !commands[name]) {
       (allowed.includes(name) ? status.waived : status.unconfigured).push(name);
+      continue;
+    }
+    if (signed && REVIEW_CHECKS.includes(name)) {
+      // Only a reviewer subagent's signed verdict on the current tree passes; a recorded fail still fails.
+      const v = signedVerdict(cwd, task, name);
+      const cap = maxReviewRounds(config);
+      if (v !== "pass" && cap > 0 && reviewRounds(cwd, task, name).rounds >= cap) {
+        // verify.max_review_rounds: this reviewer has had its rounds; the owner decides now.
+        (status.capped ??= []).push(name);
+        continue;
+      }
+      if (v === "pass") status.passed.push(name);
+      else if (v === "fail" || results.get(name)?.status === "fail") status.failed.push(name);
+      else status.missing.push(name);
       continue;
     }
     const r = results.get(name);
@@ -424,6 +463,7 @@ export function taskStatus(cwd: string, config: Table, task: Task): Status {
   if (status.failed.length || accFailed) status.label = "Blocked";
   else if (status.floor || status.unconfigured.length) status.label = "Not verified";
   else if (status.missing.length || accMissing) status.label = anyPassed ? "Partially verified" : "Not verified";
+  else if (status.capped?.length) status.label = "Partially verified";
   return status;
 }
 
@@ -443,6 +483,7 @@ export function statusProblems(s: Status): string {
     s.floor ? `tier too low: ${s.floor}` : "",
     s.failed.length ? `failed: ${s.failed.join(", ")}` : "",
     s.missing.length ? `not run: ${s.missing.join(", ")}` : "",
+    s.capped?.length ? `review cap reached: ${s.capped.join(", ")} (verify.max_review_rounds; the owner decides)` : "",
     s.unconfigured.length ? `not configured: ${s.unconfigured.join(", ")} (set checks.<name> in workflow.toml, or list it in verify.allow_unconfigured)` : "",
     ...(s.acceptance ?? []).filter((a) => a.result !== "pass").map((a) => `accept:${a.n} ${a.result === "fail" ? "failed" : "not recorded"}`),
   ].filter(Boolean).join("; ");
@@ -481,7 +522,11 @@ export function reviewEvidence(
   reportFlag?: string,
 ): { report?: string; problem?: string } {
   const mode = ((config.verify ?? {}) as { require_review_evidence?: string }).require_review_evidence ?? "off";
-  if (mode === "off" || status === "fail" || !EVIDENCE_CHECKS.includes(check)) return {};
+  if (mode === "signed" && status === "pass" && REVIEW_CHECKS.includes(check)) {
+    const agent = Object.entries(REVIEWER_CHECKS).find(([, c]) => c === check)?.[0] ?? "code-reviewer";
+    return { problem: `verify.require_review_evidence is signed: only a reviewer subagent's signed verdict counts, not a record from this session. Run the ${agent} agent; its SubagentStop hook signs the verdict` };
+  }
+  if (mode === "off" || mode === "signed" || status === "fail" || !EVIDENCE_CHECKS.includes(check)) return {};
   const rel = (p: string): string => relative(cwd, p).replaceAll("\\", "/");
   if (reportFlag !== undefined) {
     if (mode !== "agent") return { problem: `verify.require_review_evidence is review_session: only a saw review-session report counts, not --report` };
@@ -704,12 +749,30 @@ export interface Floor {
 // matches routing.critical_paths. Fails open (trivial) outside git or when git fails.
 export function tierFloor(cwd: string, config: Table, task: Task): Floor {
   const routing = (config.routing ?? {}) as { trivial_max_files?: number; trivial_max_lines?: number; critical_paths?: string[] };
+  const changed = taskDiff(cwd, task);
+  if (!changed) return { floor: "trivial", why: "" };
+  const files = new Set(changed.keys());
+  let lines = 0;
+  for (const n of changed.values()) lines += n;
+  const critical = (routing.critical_paths ?? []).map((g) => new Bun.Glob(g));
+  const hit = [...files].find((f) => critical.some((g) => g.match(f)));
+  if (hit) return { floor: "critical", why: `${hit} matches routing.critical_paths` };
+  const maxFiles = routing.trivial_max_files ?? 3;
+  const maxLines = routing.trivial_max_lines ?? 60;
+  if (files.size > maxFiles || lines > maxLines) return { floor: "standard", why: `${files.size} files, ${lines} lines changed; trivial allows ${maxFiles} files and ${maxLines} lines` };
+  return { floor: "trivial", why: "" };
+}
+
+// The task's work: path (from the repository's top) -> lines changed since the task
+// started, untracked files included, files dirty before it and unchanged since left out.
+// undefined outside git or when git fails.
+export function taskDiff(cwd: string, task: Task): Map<string, number> | undefined {
   const base = task.base && /^[0-9a-f]{7,64}$/.test(task.base) ? task.base : "HEAD";
-  if (!insideRepo(cwd)) return { floor: "trivial", why: "" };
+  if (!insideRepo(cwd)) return undefined;
   const numstat = git(cwd, ["-c", "core.quotepath=off", "diff", "--numstat", "--no-renames", base]);
-  if (numstat === undefined) return { floor: "trivial", why: "" };
+  if (numstat === undefined) return undefined;
   const untracked = git(cwd, ["ls-files", "--others", "--exclude-standard"]);
-  if (untracked === undefined) return { floor: "trivial", why: "" };
+  if (untracked === undefined) return undefined;
   const changed = new Map<string, number>();
   for (const row of numstat.split("\n").filter(Boolean)) {
     const [add, del, ...rest] = row.split("	");
@@ -742,16 +805,7 @@ export function tierFloor(cwd: string, config: Table, task: Task): Floor {
     const top = repoTop(cwd) ?? cwd;
     for (const [path, hash] of before) if (contentHash(join(top, path)) === hash) changed.delete(path);
   }
-  const files = new Set(changed.keys());
-  let lines = 0;
-  for (const n of changed.values()) lines += n;
-  const critical = (routing.critical_paths ?? []).map((g) => new Bun.Glob(g));
-  const hit = [...files].find((f) => critical.some((g) => g.match(f)));
-  if (hit) return { floor: "critical", why: `${hit} matches routing.critical_paths` };
-  const maxFiles = routing.trivial_max_files ?? 3;
-  const maxLines = routing.trivial_max_lines ?? 60;
-  if (files.size > maxFiles || lines > maxLines) return { floor: "standard", why: `${files.size} files, ${lines} lines changed; trivial allows ${maxFiles} files and ${maxLines} lines` };
-  return { floor: "trivial", why: "" };
+  return changed;
 }
 
 const tierRank = (t: string): number => (TIERS as readonly string[]).indexOf(t);
@@ -776,6 +830,18 @@ export function retierTask(cwd: string, config: Table, tier: string): Task {
   // Retiering confirms a provisional task (routing.auto = "open"), at the same tier or another.
   const { provisional: _confirmed, ...rest } = task;
   const next = { ...rest, tier };
+  writeTask(cwd, next);
+  return next;
+}
+
+// routing.auto = "start": the rules picked the tier and playbook; the agent may fix
+// both, once per task, and never below what the diff already needs.
+export function reclassifyTask(cwd: string, config: Table, tier: string, playbook: string): Task {
+  if (!(PLAYBOOKS as readonly string[]).includes(playbook)) throw new Error(`playbook must be one of ${PLAYBOOKS.join(" | ")}`);
+  const task = currentTask(cwd);
+  if (!task) throw new Error("no open task; start one with saw task start --tier <t> --playbook <p>");
+  if (task.reclassified) throw new Error("this task was already reclassified once; end it and start a new one to change it again");
+  const next = { ...retierTask(cwd, config, tier), playbook, reclassified: true };
   writeTask(cwd, next);
   return next;
 }
@@ -819,11 +885,21 @@ export function gate(
   if (task.provisional && ((config.routing ?? {}) as { mode?: string }).mode !== "hard") return undefined;
   if (s.floor) return { decision: "block", reason: `Tier too low: ${s.floor}.` };
   if (s.label === "Verified") return undefined;
+  // Reviews past verify.max_review_rounds don't hold the session: the commit asks the owner.
+  if (onlyCapped(s)) return undefined;
   // Debugging is phased in when needed: a check failing twice means guessing has stopped working.
   const repeated = repeatedFailures(cwd, task);
   const debug = repeated.length && task.playbook !== "debug"
     ? ` ${repeated.join(", ")} failed more than once: switch to the debug playbook (reproduce, hypothesise, then fix) before another attempt.`
     : "";
+  if (signedMode(config)) {
+    // ADR 0002: name the reviewers to run. Under auto the task end escape isn't offered:
+    // the commit and push guard holds unverified work however many times Stop is blocked.
+    const others = [...s.missing, ...s.failed].filter((c) => !REVIEW_CHECKS.includes(c));
+    const run = others.length ? ` Run ${others.join(", ")} with \`saw run <check>\` (or \`saw task record <check> pass|fail --note "..."\` for a judgement check such as docs).` : "";
+    const escape = (config as { automation?: string }).automation === "auto" ? "" : ` If a check can't run here, report it as Not verified and run \`saw task end --reason "<why>"\`.`;
+    return { decision: "block", reason: `${task.tier} task is ${s.label} (${statusProblems(s)}).${debug}${reviewerAdvice(s)}${run}${escape}` };
+  }
   return {
     decision: "block",
     reason: `${task.tier} task is ${s.label} (${statusProblems(s)}).${debug} Run each with \`saw run <check>\`, or \`saw task record <check> pass|fail --note "..."\` for reviews. If a check can't run here, report it as Not verified and run \`saw task end --reason "<why>"\`.`,

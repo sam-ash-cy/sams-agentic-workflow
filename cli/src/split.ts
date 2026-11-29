@@ -6,10 +6,11 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { SAFE_REF } from "./branch";
+import { GOOD_BRANCH, SAFE_REF } from "./branch";
 
 
-const BRANCH = /^(feat|fix|docs|refactor|test|chore|ci|perf|build|style|revert)\/[a-z0-9]+(-[a-z0-9]+)*$/;
+// One branch-name rule for the whole CLI (branch.ts).
+const BRANCH = GOOD_BRANCH;
 const HEADING = /^(#{1,6})\s+(.*)$/;
 const NAMED = /^(.*?)\s*`([^`]+\/[^`]+)`\s*$/;
 

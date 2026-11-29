@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolve } from "../src/config";
 import { guardCommand, guardHook, rewriteCommand } from "../src/guard";
+import { findSh } from "../src/run";
 import type { Gh } from "../src/repo";
 import { syncSkillDenies } from "../src/skills";
 import { taskSteps } from "../src/task";
@@ -95,7 +96,7 @@ test("the global fragment stays within 150 lines", () => {
 
 // Each bootstrap script: dry run writes nothing; a real run imports the
 // fragment, backs up the existing CLAUDE.md and keeps an existing settings.json.
-const shells: [string, string[]][] = [["bootstrap.sh", ["sh", join(ROOT, "bootstrap.sh")]]];
+const shells: [string, string[]][] = [["bootstrap.sh", [findSh() ?? "sh", join(ROOT, "bootstrap.sh")]]];
 if (process.platform === "win32") shells.push(["bootstrap.ps1", ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", join(ROOT, "bootstrap.ps1")]]);
 for (const [name, cmd] of shells) {
   test(`${name}: dry run, backup, idempotent`, () => {
