@@ -33,6 +33,12 @@ export function findSh(platform: string = process.platform, which: (cmd: string)
   return undefined;
 }
 
+// cmd exists only on Windows; elsewhere plain sh (POSIX systems always have /bin/sh).
+export function shellFor(command: string, sh: string | undefined, platform: string = process.platform): string[] {
+  if (sh) return [sh, "-c", command];
+  return platform === "win32" ? ["cmd", "/c", command] : ["sh", "-c", command];
+}
+
 export interface RunResult {
   code: number;
   shown: string;
@@ -88,8 +94,7 @@ export function runCheck(cwd: string, config: Table, name: string, opts: { chang
 
   // One syntax everywhere: checks are written for sh (CI runs them on Linux). Windows
   // finds Git for Windows' sh even when PATH lacks it, and falls back to cmd only without one.
-  const sh = findSh();
-  const shell = sh ? [sh, "-c", command] : ["cmd", "/c", command];
+  const shell = shellFor(command, findSh());
   const proc = Bun.spawnSync(shell, { cwd, stdout: "pipe", stderr: "pipe" });
   const text = proc.stdout.toString() + proc.stderr.toString();
   const code = proc.exitCode ?? 1;

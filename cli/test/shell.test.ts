@@ -4,7 +4,14 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { findSh } from "../src/run";
+import { findSh, shellFor } from "../src/run";
+
+test("the check shell: sh when found; cmd only on Windows; plain sh elsewhere", () => {
+  expect(shellFor("x", "/bin/sh", "darwin")).toEqual(["/bin/sh", "-c", "x"]);
+  expect(shellFor("x", undefined, "win32")).toEqual(["cmd", "/c", "x"]);
+  expect(shellFor("x", undefined, "darwin")).toEqual(["sh", "-c", "x"]);
+  expect(shellFor("x", undefined, "linux")).toEqual(["sh", "-c", "x"]);
+});
 
 const none = () => null;
 
