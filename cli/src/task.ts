@@ -12,7 +12,7 @@ import { statePath as sessionFile } from "./session-state";
 import { advisorModel } from "./skills";
 import { branchSettings } from "./branch";
 import { readReviews, reportVerdict, reviewBudget, signatureValid, type ReviewSettings } from "./review-session";
-import { REVIEW_CHECKS, REVIEWER_CHECKS, reviewerAdvice, selectReviewers, signedMode, signedVerdict, type Reviewers } from "./signed-review";
+import { maxReviewRounds, REVIEW_CHECKS, REVIEWER_CHECKS, reviewerAdvice, reviewRounds, selectReviewers, signedMode, signedVerdict, type Reviewers } from "./signed-review";
 
 export const TIERS = ["trivial", "standard", "complex", "critical"] as const;
 export const PHASES = ["plan", "implement", "review"] as const;
@@ -402,7 +402,13 @@ export interface Status {
   acceptance?: Acceptance[];
   // verify.require_review_evidence = "signed": the reviewers this diff needs, and the ones skipped and why.
   reviewers?: Reviewers;
+  // verify.max_review_rounds reached without a pass: no longer held by saw; the owner decides at commit.
+  capped?: string[];
 }
+
+// Only reviews past verify.max_review_rounds keep the task from Verified.
+export const onlyCapped = (s: Status): boolean =>
+  !!s.capped?.length && !s.failed.length && !s.missing.length && !s.unconfigured.length && !s.floor && !(s.acceptance ?? []).some((a) => a.result !== "pass");
 
 // verify.allow_unconfigured: checks that may have no command without blocking Verified.
 const allowUnconfigured = (config: Table): string[] => {
@@ -431,6 +437,12 @@ export function taskStatus(cwd: string, config: Table, task: Task): Status {
     if (signed && REVIEW_CHECKS.includes(name)) {
       // Only a reviewer subagent's signed verdict on the current tree passes; a recorded fail still fails.
       const v = signedVerdict(cwd, task, name);
+      const cap = maxReviewRounds(config);
+      if (v !== "pass" && cap > 0 && reviewRounds(cwd, task, name).rounds >= cap) {
+        // verify.max_review_rounds: this reviewer has had its rounds; the owner decides now.
+        (status.capped ??= []).push(name);
+        continue;
+      }
       if (v === "pass") status.passed.push(name);
       else if (v === "fail" || results.get(name)?.status === "fail") status.failed.push(name);
       else status.missing.push(name);
@@ -451,6 +463,7 @@ export function taskStatus(cwd: string, config: Table, task: Task): Status {
   if (status.failed.length || accFailed) status.label = "Blocked";
   else if (status.floor || status.unconfigured.length) status.label = "Not verified";
   else if (status.missing.length || accMissing) status.label = anyPassed ? "Partially verified" : "Not verified";
+  else if (status.capped?.length) status.label = "Partially verified";
   return status;
 }
 
@@ -470,6 +483,7 @@ export function statusProblems(s: Status): string {
     s.floor ? `tier too low: ${s.floor}` : "",
     s.failed.length ? `failed: ${s.failed.join(", ")}` : "",
     s.missing.length ? `not run: ${s.missing.join(", ")}` : "",
+    s.capped?.length ? `review cap reached: ${s.capped.join(", ")} (verify.max_review_rounds; the owner decides)` : "",
     s.unconfigured.length ? `not configured: ${s.unconfigured.join(", ")} (set checks.<name> in workflow.toml, or list it in verify.allow_unconfigured)` : "",
     ...(s.acceptance ?? []).filter((a) => a.result !== "pass").map((a) => `accept:${a.n} ${a.result === "fail" ? "failed" : "not recorded"}`),
   ].filter(Boolean).join("; ");
@@ -871,6 +885,8 @@ export function gate(
   if (task.provisional && ((config.routing ?? {}) as { mode?: string }).mode !== "hard") return undefined;
   if (s.floor) return { decision: "block", reason: `Tier too low: ${s.floor}.` };
   if (s.label === "Verified") return undefined;
+  // Reviews past verify.max_review_rounds don't hold the session: the commit asks the owner.
+  if (onlyCapped(s)) return undefined;
   // Debugging is phased in when needed: a check failing twice means guessing has stopped working.
   const repeated = repeatedFailures(cwd, task);
   const debug = repeated.length && task.playbook !== "debug"

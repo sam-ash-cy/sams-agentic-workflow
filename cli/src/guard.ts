@@ -138,7 +138,7 @@ interface Safety {
   no_secrets?: boolean;
 }
 
-export function guardCommand(config: Table, command: string, cwd = process.cwd()): Verdict {
+export function guardCommand(config: Table, command: string, cwd = process.cwd(), skipVerify = false): Verdict {
   const full = normalise(command);
   // Secrets and settings checks see the whole line: a quoted path is still a path.
   const cmd = normalise(blankQuotedData(command));
@@ -157,9 +157,15 @@ export function guardCommand(config: Table, command: string, cwd = process.cwd()
   const actions = autonomy.actions ?? {};
   const levels: Record<string, string | undefined> = { ...actions, push: strictest(safety.push, actions.push), spawn_review: actions.spawn_sessions };
   // verify.mode hard: nothing leaves the machine (or lands in history) from an unverified task.
-  if (VERIFIED_ONLY.some((a) => ACTIONS[a]!.test(cmd))) {
+  if (!skipVerify && VERIFIED_ONLY.some((a) => ACTIONS[a]!.test(cmd))) {
     const block = verifyBlock(config, cwd);
-    if (block) return block;
+    if (block?.decision === "deny") return block;
+    // An ask (review cap reached) still goes through the autonomy, branch and force rules
+    // below: any deny there wins, and the ask stands only if nothing denies.
+    if (block) {
+      const rest = guardCommand(config, command, cwd, true);
+      return rest?.decision === "deny" ? rest : block;
+    }
   }
   for (const [action, re] of Object.entries(ACTIONS)) {
     if (!re.test(cmd)) continue;

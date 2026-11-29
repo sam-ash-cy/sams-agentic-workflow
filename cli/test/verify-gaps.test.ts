@@ -206,4 +206,4 @@ test("saw task --accept, accept add and record accept:<n> through the CLI", () =
   expect(run(["task", "report"], cwd)).toBe(0);
   expect(run(["task", "record", "accept:3", "pass", "--note", "manual check"], cwd)).toBe(0);
   expect(run(["task", "end"], cwd)).toBe(0);
-});
+}, 30_000); // a dozen CLI runs against a real repo

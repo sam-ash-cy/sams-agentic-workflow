@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { autoActionGuard } from "../src/branch";
 import { resolve } from "../src/config";
-import { parseVerdict, reviewerGuard, signReview } from "../src/signed-review";
+import { parseVerdict, reviewerGuard, signedVerdict, signReview } from "../src/signed-review";
 import { startTask } from "../src/task";
 
 let saved: string | undefined;
@@ -84,6 +84,35 @@ test("a verdict delivered through the hand-back tool is signed", () => {
   writeFileSync(t, JSON.stringify({ message: { content: [{ type: "tool_use", name: "SubagentHandback", input: { message: verdict } }] } }) + "\n");
   const r = signReview(cwd, config, { agent_type: "code-reviewer", agent_id: "r", last_assistant_message: "Handed back.", agent_transcript_path: t });
   expect(r?.verdict).toBe("pass");
+});
+
+test("reviewers can't write through any redirect; /dev/null, 2>&1 and input redirects are fine", () => {
+  const ok = (command: string) => reviewerGuard({ tool_name: "Bash", agent_type: "code-reviewer", tool_input: { command } });
+  for (const c of ["echo x >&cat", "echo x >|cat", "cat <>p", "ls > out", "ls >> out", "cd d && echo x >&ls", "echo \\' > evil \\'", "echo \\' $(touch x) \\'", "echo \\\" > evil \\\""]) expect(ok(c)?.decision).toBe("deny");
+  // Round 5: git accepts abbreviated long options.
+  for (const c of ["git grep --open-files=echo -l x", "git grep --open=sh x", "git grep -Oecho x", "git diff --ext-diff", "git log --output=x"]) expect(ok(c)?.decision).toBe("deny");
+  // Round 4: shell syntax is out entirely; reviewers search with the Grep tool.
+  for (const c of [`echo "a'b" $(python -c x) 'c'`, "GIT_EXTERNAL_DIFF=./evil.sh git diff", "GIT_PAGER=sh git log", "x=Q; echo ${x@P}", "echo $((x))", "file -C -m x", 'grep -n "=>" a.ts', "ls {a,b}", "ls C:\\Users"]) {
+    expect(ok(c)?.decision).toBe("deny");
+  }
+  for (const c of ["ls 2>/dev/null", "grep x a.ts 2>&1 | head", "git diff --stat >/dev/null 2>&1"]) expect(ok(c)).toBeUndefined();
+});
+
+test("a signed review stays valid once the reviewed change is committed", () => {
+  const { cwd, config } = repo();
+  const task = startTask(cwd, "standard", "feature");
+  writeFileSync(join(cwd, "a.ts"), "export const a = 2;\n");
+  const t = join(mkdtempSync(join(tmpdir(), "saw-t-")), "t.jsonl");
+  writeFileSync(t, "");
+  const pass = "```json\n" + JSON.stringify({ verdict: "pass", findings: [] }) + "\n```";
+  signReview(cwd, config, { agent_type: "code-reviewer", agent_id: "r", last_assistant_message: pass, agent_transcript_path: t });
+  expect(signedVerdict(cwd, task, "code_review")).toBe("pass");
+  const git = (...a: string[]) => spawnSync("git", a, { cwd, encoding: "utf8", windowsHide: true });
+  git("commit", "-q", "-am", "reviewed");
+  expect(signedVerdict(cwd, task, "code_review")).toBe("pass");
+  // A change after the review still makes it stale.
+  writeFileSync(join(cwd, "a.ts"), "export const a = 3;\n");
+  expect(signedVerdict(cwd, task, "code_review")).toBe("stale");
 });
 
 test("a hand-back written just after the hook starts is still found", async () => {

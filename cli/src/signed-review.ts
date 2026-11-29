@@ -5,7 +5,9 @@
 // read; a line written into the file by hand, or a review of an older tree, doesn't count.
 
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Table } from "./defaults";
 import { logEvent } from "./events";
@@ -87,9 +89,44 @@ export interface SignedReview extends Verdict {
 
 const file = (cwd: string): string => join(cwd, ".saw", "signed-reviews.jsonl");
 
-// One hash of every change against HEAD, untracked files included (.saw excluded).
+// The git tree id of the working state: HEAD plus every change, untracked files included
+// (ignored ones, like .saw, left out). Committing the reviewed change keeps the same id;
+// any later change moves it. Built in a copy of the index, so the real one is untouched.
+function workingTreeId(cwd: string): string | undefined {
+  const run = (args: string[], env?: Record<string, string>): string | undefined => {
+    const p = spawnSync("git", args, { cwd, encoding: "utf8", windowsHide: true, timeout: 15000, env: env ? { ...process.env, ...env } : process.env });
+    return p.status === 0 ? p.stdout.trim() : undefined;
+  };
+  const index = run(["rev-parse", "--path-format=absolute", "--git-path", "index"]);
+  if (!index) return undefined;
+  const dir = mkdtempSync(join(tmpdir(), "saw-tree-"));
+  const copy = join(dir, "index");
+  try {
+    if (existsSync(index)) copyFileSync(index, copy);
+    const env = { GIT_INDEX_FILE: copy };
+    // .saw holds the signatures themselves; it never counts, ignored or not.
+    if (run(["add", "-A", "--", ".", ":(exclude).saw"], env) === undefined) return undefined;
+    return run(["write-tree"], env) || undefined;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// What a signature binds to: the working tree id, or (no git) a hash of the changes.
+// The id costs a temp-index `git add`, so it's reused while HEAD and the changed files'
+// fingerprint stay the same (a status check asks for it once per reviewer).
+const treeCache = new Map<string, { key: string; id: string }>();
 export function treeHash(cwd: string): string {
   const fp = treeFingerprint(cwd) ?? {};
+  const head = spawnSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8", windowsHide: true, timeout: 15000 });
+  const key = `${head.status === 0 ? head.stdout.trim() : ""}|${JSON.stringify(Object.keys(fp).sort().map((k) => [k, fp[k]]))}`;
+  const hit = treeCache.get(cwd);
+  if (hit && hit.key === key) return hit.id;
+  const id = workingTreeId(cwd);
+  if (id) {
+    treeCache.set(cwd, { key, id: `tree:${id}` });
+    return `tree:${id}`;
+  }
   const sorted = Object.keys(fp).sort().map((k) => [k, fp[k]]);
   return createHash("sha256").update(JSON.stringify(sorted)).digest("hex");
 }
@@ -171,6 +208,19 @@ export function signedReviews(cwd: string, task: Task): SignedReview[] {
   return out;
 }
 
+// verify.max_review_rounds (0 = no cap).
+export const maxReviewRounds = (config: Table): number => Number(((config.verify ?? {}) as { max_review_rounds?: number }).max_review_rounds ?? 0);
+
+// Signed rounds for a check on this task, and the latest one's open findings, one line each.
+export function reviewRounds(cwd: string, task: Task, check: string): { rounds: number; findings: string[] } {
+  const records = signedReviews(cwd, task).filter((r) => r.check === check);
+  const latest = records.at(-1);
+  const findings = latest && latest.verdict === "fail"
+    ? latest.findings.map((f) => `${f.severity} ${f.file ?? "?"}${f.line ? `:${f.line}` : ""}${f.evidence ? ` ${f.evidence.slice(0, 160)}` : ""}`)
+    : [];
+  return { rounds: records.length, findings };
+}
+
 // The latest signed verdict for a check; "stale" when it reviewed another tree.
 export function signedVerdict(cwd: string, task: Task, check: string): "pass" | "fail" | "stale" | undefined {
   const latest = signedReviews(cwd, task).filter((r) => r.check === check).pop();
@@ -246,12 +296,12 @@ const EDIT_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 // A reviewer's shell is an allowlist, not a denylist: every segment must be a read or a
 // test run. Interpreters (bun -e, node, python), cp, touch, patch and find -exec are out.
 const READ_GIT = ["diff", "status", "log", "show", "ls-files", "grep", "blame", "rev-parse", "branch", "merge-base", "cat-file"];
-const READ_COMMANDS = ["ls", "cat", "head", "tail", "wc", "grep", "rg", "pwd", "echo", "trail", "graft", "file", "stat", "which", "type", "dir", "cut", "true"];
+const READ_COMMANDS = ["ls", "cat", "head", "tail", "wc", "grep", "rg", "pwd", "echo", "trail", "graft", "file", "stat", "which", "type", "dir", "cut", "true"].filter((c) => c !== "file");
 function readOnlyCommand(segment: string): boolean {
   const words = segment.trim().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
-  // Leading env assignments (FOO=1 bun run test).
-  while (words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0]!)) words.shift();
+  // An env prefix (GIT_EXTERNAL_DIFF=..., PAGER=...) can make an allowed command run a program.
+  if (words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0]!)) return false;
   const [cmd, ...args] = words;
   if (!cmd) return true;
   if (cmd === "git") {
@@ -260,7 +310,9 @@ function readOnlyCommand(segment: string): boolean {
     const sub = args[i];
     if (sub === "branch") return !args.slice(i + 1).some((a) => !a.startsWith("-") || /^-(d|D|m|M|c|C|f)$|^--(delete|move|copy|force|set-upstream)/.test(a));
     // --output writes a file; grep -O / --open-files-in-pager and --ext-diff / --textconv run programs.
-    return READ_GIT.includes(sub ?? "") && !args.some((a) => /^--(output|open-files-in-pager|ext-diff|textconv)\b|^-O/.test(a));
+    // git takes any unique prefix of a long option (--open= is --open-files-in-pager), so
+    // match prefixes: --o* (output, open-files-in-pager), --ext*, --textc*, and -O.
+    return READ_GIT.includes(sub ?? "") && !args.some((a) => /^--(o|ext|textc)|^-[A-Za-z]*O/.test(a));
   }
   // The project's own test script, by name; no --preload or other runner flags.
   if (cmd === "bun" || cmd === "npm" || cmd === "pnpm" || cmd === "yarn") return args[0] === "run" && /^test(:[\w-]+)?$/.test(args[1] ?? "") && !args.slice(2).some((a) => a.startsWith("-"));
@@ -275,9 +327,23 @@ function readOnlyCommand(segment: string): boolean {
   return READ_COMMANDS.includes(cmd);
 }
 export function readOnlyShell(command: string): boolean {
+  // Plain words only. Quotes, $, backticks, parentheses, braces, backslashes, ;, ! and
+  // redirects (bar 2>&1 and >/dev/null) are shell syntax that four review rounds showed a
+  // pattern check can't fully see through, so a reviewer's Bash may not use any of them.
+  // Searching with quoted patterns is what the Grep tool is for.
+  const plain = command.replace(/\s2>&1(?=$|\s)/g, " ").replace(/\s\d?>\s*\/dev\/null(?=$|\s)/g, " ");
+  if (/[^A-Za-z0-9_./:=@,+%*\s&|-]/.test(plain)) return false;
+  // An escaped quote outside quotes (\' or \") fools the quote masking below, which
+  // would hide a redirect or $( ) behind it. Reviewers don't need it: deny.
+  // Checked on the raw command (masking first would swallow the escape); fails closed.
+  if (/\\["']/.test(command)) return false;
   // Quoted text is data; command substitution and process substitution can run anything.
   const bare = command.replace(/'[^']*'/g, "Q").replace(/"(?:[^"\\$`]|\\.)*"/g, "Q");
   if (/\$\(|`|<\(|>\(/.test(bare)) return false;
+  // Any redirect but a descriptor copy (2>&1) or /dev/null can write a file: >, >>, >|,
+  // >&word, &>, <> all count. Input redirects (< file) only read.
+  const redirects = bare.replace(/\d*>&\d+(?=$|[\s;&|])/g, " ").replace(/(?:\d|&)?>>?\s*\/dev\/null(?=$|[\s;&|])/g, " ");
+  if (/>|<>/.test(redirects)) return false;
   // A descriptor copy (2>&1) writes nothing; drop it so its & isn't read as a background split.
   // Anchored: >&1evil is a redirect to the file "1evil", not a descriptor copy.
   const split = (s: string): string[] => s.replace(/\d*>&\d+(?=$|[\s;&|])/g, " ").split(/\s*(?:&&|\|\||;|\||&|\n)\s*/);

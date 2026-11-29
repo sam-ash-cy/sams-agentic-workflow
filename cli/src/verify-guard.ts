@@ -7,12 +7,12 @@
 // (stop_hook_active); this is the durable backstop.
 
 import type { Table } from "./defaults";
-import { reviewerAdvice, signedMode } from "./signed-review";
-import { currentTask, isSawProject, statusProblems, taskStatus, unverifiedChanges } from "./task";
+import { reviewerAdvice, reviewRounds, signedMode } from "./signed-review";
+import { currentTask, isSawProject, onlyCapped, statusProblems, taskStatus, unverifiedChanges } from "./task";
 
 export const verifyMode = (config: Table): "soft" | "hard" => (((config.verify ?? {}) as { mode?: string }).mode === "hard" ? "hard" : "soft");
 
-export function verifyBlock(config: Table, cwd: string): { decision: "deny"; reason: string } | undefined {
+export function verifyBlock(config: Table, cwd: string): { decision: "deny" | "ask"; reason: string } | undefined {
   if (verifyMode(config) !== "hard") return undefined;
   if (!((config.features ?? {}) as Record<string, boolean>).verify_hook || !isSawProject(cwd)) return undefined;
   const task = currentTask(cwd);
@@ -31,6 +31,18 @@ export function verifyBlock(config: Table, cwd: string): { decision: "deny"; rea
   const s = taskStatus(cwd, config, task);
   if (s.floor) return { decision: "deny", reason: `verify: ${s.floor}, then verify it (or set verify.mode soft)` };
   if (s.label === "Verified") return undefined;
+  if (onlyCapped(s)) {
+    // verify.max_review_rounds: saw stops looping; the owner reads the open findings and decides.
+    const lines = s.capped!.map((c) => {
+      const r = reviewRounds(cwd, task, c);
+      // Reviewer text is bounded: the first 5 findings, then a count.
+      const shown = r.findings.slice(0, 5).join("; ") + (r.findings.length > 5 ? `; +${r.findings.length - 5} more` : "");
+      return `${c} after ${r.rounds} review rounds${r.findings.length ? `: ${shown}` : " (latest review is for an older tree)"}`;
+    });
+    const reason = `verify: the review cap (verify.max_review_rounds) is reached without a pass. Open: ${lines.join(" | ")}`;
+    const tail = ". Approve to commit anyway, or deny and fix them";
+    return { decision: "ask", reason: (reason.length > 1400 ? reason.slice(0, 1400) + "…" : reason) + tail };
+  }
   if (signedMode(config)) {
     return { decision: "deny", reason: `verify: the ${task.tier} task is ${s.label} (${statusProblems(s)}).${reviewerAdvice(s)} Run the other checks with \`saw run <check>\`, before committing, pushing or opening a PR` };
   }

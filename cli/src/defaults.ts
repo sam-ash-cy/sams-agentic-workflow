@@ -208,6 +208,8 @@ export const DEFAULTS: Table = {
     // row before Claude Code lets the agent stop anyway. 0 = leave Claude Code's default (8).
     // The commit and push guard, not the Stop gate, is what holds unverified work (ADR 0002).
     stop_block_cap: 0,
+    // Signed review rounds per reviewer per task before it stops holding the work (0 = no cap).
+    max_review_rounds: 0,
     // Required mechanical checks that may have no [checks] command without blocking
     // Verified. Any other required check with no command makes a task "Not verified".
     allow_unconfigured: [],
@@ -455,6 +457,7 @@ export const DESCRIPTIONS: Record<string, string> = {
   "budgets.max_turns": "Most turns a headless run may take. 0: no cap.",
   "verify.require_review_evidence": "What a review check needs besides the agent's word: nothing, a report from this task, a review session, or a verdict signed by a reviewer subagent.",
   "verify.mode": "hard: commit, push and PR are denied until the task is verified. soft: the stop gate only.",
+  "verify.max_review_rounds": "Signed verdicts a reviewer may give on one task without a pass before it stops holding the work: the agent may stop, and committing or pushing asks you, with the open findings. 0 = no cap.",
   "verify.stop_block_cap": "Stop blocks in a row before Claude Code lets the agent stop anyway (saw sync writes CLAUDE_CODE_STOP_HOOK_BLOCK_CAP). 0 = Claude Code's default.",
   "verify.allow_unconfigured": "Required checks that may have no command without blocking verified.",
   "verify.trivial.run": "Checks a trivial task needs.",

@@ -156,7 +156,7 @@ test("reviewer selection by diff size, sensitive paths, docs-only and trivial ti
   task = { ...startTask(port.cwd, "standard", "feature"), port_from: "https://github.com/a/b" };
   writeFileSync(join(port.cwd, "a.ts"), "export const a = 8;\n");
   expect(selectReviewers(port.cwd, port.config, task).checks).toContain("port_review");
-});
+}, 30_000); // five real repos: slow on a loaded Windows machine
 
 test("taskStatus requires the selected reviewers, not only code and security", () => {
   const { cwd, config } = repo();

@@ -101,6 +101,8 @@ const PUSH_RANK = ["never", "ask", "allow"];
 
 function tightens(key: string, current: Value, next: Value): boolean {
   if (key === "safety.push") return PUSH_RANK.indexOf(String(next)) <= PUSH_RANK.indexOf(String(current));
+  // verify.max_review_rounds: 0 (no cap) is strictest; otherwise more rounds is stricter.
+  if (key === ROUNDS_KEY) return next === 0 || (current !== 0 && Number(next) >= Number(current));
   const rank = key === "autonomy.level" ? LEVEL_RANK : key.startsWith("autonomy.actions.") ? ACTION_RANK : key === EVIDENCE_KEY ? EVIDENCE_RANK : key === VERIFY_MODE_KEY ? VERIFY_MODE_RANK : key === ENFORCEMENT_KEY ? ENFORCEMENT_RANK : undefined;
   // An unknown value (indexOf -1) never counts as tightening.
   if (rank) return rank.includes(String(next)) && rank.indexOf(String(next)) <= rank.indexOf(String(current));
@@ -117,6 +119,8 @@ const LOOSER_WHEN_ON = ["features.parallel_sessions", "features.worktrees"];
 // A cloned repo may demand review evidence, never waive it.
 const EVIDENCE_KEY = "verify.require_review_evidence";
 const EVIDENCE_RANK = ["signed", "review_session", "agent", "off"];
+// A cloned repo may raise the review-round cap or turn it off, never lower it.
+const ROUNDS_KEY = "verify.max_review_rounds";
 // Likewise verify.mode: a cloned repo may go hard, never soft.
 const VERIFY_MODE_KEY = "verify.mode";
 const VERIFY_MODE_RANK = ["hard", "soft"];
@@ -155,6 +159,8 @@ export const AUTOMATION_PRESET: Record<string, Value | (() => Value)> = {
   "verify.require_review_evidence": "signed",
   // The guard holds unverified commits, so the Stop gate needn't loop 8 times.
   "verify.stop_block_cap": 3,
+  // After 5 signed rounds without a pass, a reviewer stops holding the work and the owner decides.
+  "verify.max_review_rounds": 5,
   // Commit and push to a convention-named feature branch without asking (guard.ts keeps the
   // base branch and force out); a PR still asks. A committed safety.push can only tighten this.
   "autonomy.actions.commit": "allow",
@@ -230,7 +236,7 @@ function automationValues(level: Value): Record<string, Value> {
   return out;
 }
 
-export const guarded = (key: string): boolean => key.startsWith("safety.") || key.startsWith("autonomy.") || LOOSER_WHEN_ON.includes(key) || key === EVIDENCE_KEY || key === VERIFY_MODE_KEY || key === ENFORCEMENT_KEY;
+export const guarded = (key: string): boolean => key.startsWith("safety.") || key.startsWith("autonomy.") || LOOSER_WHEN_ON.includes(key) || key === EVIDENCE_KEY || key === VERIFY_MODE_KEY || key === ENFORCEMENT_KEY || key === ROUNDS_KEY;
 // Whether the project layer would ignore this value as looser than the default.
 export const loosens = (key: string, value: Value): boolean => guarded(key) && key in DEFAULT_KEYS && !tightens(key, DEFAULT_KEYS[key]!, value);
 
