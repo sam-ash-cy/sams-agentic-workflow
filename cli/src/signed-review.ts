@@ -236,6 +236,24 @@ const waiverPayload = (w: Omit<Waiver, "sig">): string => JSON.stringify(["waive
 export function waiveReview(cwd: string, task: Task, check: string, reason: string, ctx = { tty: !!process.stdin.isTTY, env: process.env as Record<string, string | undefined> }): void {
   const notOwner = ownerTerminal(ctx);
   if (notOwner) throw new Error(notOwner);
+  recordWaiver(cwd, task, check, reason);
+}
+
+// The owner's own prompt (UserPromptSubmit: typed by the owner, never by the agent) saying
+// to stop or skip the reviews waives every review on the open task, and tells the agent to
+// stop its reviewers and ask once whether to skip them for good.
+const STOP_REVIEWS = /\b(stop|skip|no more|enough|cancel|kill|drop|forget|fuck off with|leave)\b[^.!?\n]{0,30}\breview/i;
+const NOT_STOP = /\b(don'?t|do not|never|keep)\s+(stop|skip|cancel|kill|drop)/i;
+export function stopReviewsFromPrompt(cwd: string, prompt: string): string | undefined {
+  if (!STOP_REVIEWS.test(prompt) || NOT_STOP.test(prompt)) return undefined;
+  const task = currentTask(cwd);
+  if (!task) return undefined;
+  const why = `stopped by the owner's prompt: "${prompt.replace(/\s+/g, " ").trim().slice(0, 120)}"`;
+  for (const check of REVIEW_CHECKS) recordWaiver(cwd, task, check, why);
+  return "The owner stopped the reviews in this prompt. Stop every running reviewer now (TaskStop) and start none, whatever the Stop hook says; saw recorded this task's reviews as waived by the owner. Then ask once whether they want the reviews skipped for this task or run later.";
+}
+
+function recordWaiver(cwd: string, task: Task, check: string, reason: string): void {
   if (!REVIEW_CHECKS.includes(check)) throw new Error(`only a review can be waived: one of ${REVIEW_CHECKS.join(", ")}`);
   const why = reason.replace(/\s+/g, " ").trim();
   if (!why) throw new Error('--reason "<why>" is required');

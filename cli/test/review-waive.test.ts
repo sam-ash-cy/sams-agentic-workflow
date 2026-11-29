@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { resolve } from "../src/config";
 import { guardHook } from "../src/guard";
 import { run } from "../src/main";
-import { waiveReview, waivedReviews } from "../src/signed-review";
+import { stopReviewsFromPrompt, waiveReview, waivedReviews } from "../src/signed-review";
 import { currentTask, endTask, gate, startTask, taskReport, taskStatus } from "../src/task";
 
 let saved: string | undefined;
@@ -84,6 +84,23 @@ test("saw task waive needs a review check and a reason", () => {
   expect(() => waiveReview(cwd, task, "code_review", "  ", owner)).toThrow(/--reason/);
   waiveReview(cwd, task, "code_review", "owner said so", owner);
   expect(waivedReviews(cwd, currentTask(cwd)!).get("code_review")).toBe("owner said so");
+}, 30_000);
+
+test("a prompt telling saw to stop the reviews waives them for the task and tells the agent to stop and ask", () => {
+  const { cwd, config } = repo();
+  const task = startTask(cwd, "standard", "feature");
+  for (const prompt of ["what does the review cap do?", "don't stop the reviews", "review the diff please"]) {
+    expect(stopReviewsFromPrompt(cwd, prompt)).toBeUndefined();
+  }
+  expect(waivedReviews(cwd, task).size).toBe(0);
+  const out = stopReviewsFromPrompt(cwd, "fuck off with the last review");
+  expect(out).toMatch(/stop every running reviewer/i);
+  expect(out).toMatch(/ask/i);
+  const s = taskStatus(cwd, config, task);
+  expect(s.missing.filter((c) => c.endsWith("_review"))).toEqual([]);
+  expect((s.overridden ?? []).map((o) => o.check)).toContain("code_review");
+  expect(gate(cwd, config, {})?.reason ?? "").not.toMatch(/reviewer/);
+  for (const prompt of ["stop reviewing", "skip the reviews", "no more reviews pls", "STOP THE REVIEW"]) expect(stopReviewsFromPrompt(cwd, prompt)).toBeDefined();
 }, 30_000);
 
 test("saw task waive refuses inside Claude Code or without a terminal, however it is reached", () => {

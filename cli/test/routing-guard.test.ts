@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { resolve } from "../src/config";
 import { guardHook } from "../src/guard";
 import { routingEdit } from "../src/routing-guard";
-import { startTask } from "../src/task";
+import { currentTask, startTask } from "../src/task";
 
 // Hard is opt-in; these tests exercise it unless they pass their own toml.
 function config(toml = '[routing]\nmode = "hard"\n'): ReturnType<typeof resolve>["config"] {
@@ -26,13 +26,12 @@ test("soft is the default: an edit with no task goes through", () => {
   expect(routingEdit(config(""), join(cwd, "src", "a.ts"), cwd)).toBeUndefined();
 });
 
-test("hard: an edit with no task is denied, naming the way out", () => {
+test("hard: an edit with no task opens a provisional task instead of denying", () => {
   const cwd = repo();
-  const v = routingEdit(config(), join(cwd, "src", "a.ts"), cwd);
-  expect(v?.decision).toBe("deny");
-  expect(v?.reason).toContain("router skill");
-  expect(v?.reason).toContain("saw task start --tier <t> --playbook <p>");
-  expect(v?.reason).toContain("saw task adhoc");
+  expect(routingEdit(config(), join(cwd, "src", "a.ts"), cwd)).toBeUndefined();
+  const task = currentTask(cwd);
+  expect(task?.provisional).toBe(true);
+  expect(task?.tier).toBe("standard");
 });
 
 test("an open task, soft mode, verify_hook off and non-saw projects let edits through", () => {
@@ -51,18 +50,24 @@ test("saw state, .claude, plan files and paths outside the repo are exempt", () 
   for (const f of [".saw/task.json", ".claude/settings.json", "plans/x.md", join(tmpdir(), "elsewhere", "a.ts"), "../other/a.ts"]) {
     expect(routingEdit(config(), f.startsWith("/") || f.includes(":") ? f : join(cwd, f), cwd)).toBeUndefined();
   }
-  expect(routingEdit(config(), join(cwd, "notes", "plans.md"), cwd)?.decision).toBe("deny");
+  expect(currentTask(cwd)).toBeUndefined();
+  expect(routingEdit(config(), join(cwd, "notes", "plans.md"), cwd)).toBeUndefined();
+  expect(currentTask(cwd)?.provisional).toBe(true);
 });
 
-test("guardHook denies Edit, Write, MultiEdit and NotebookEdit; subagents are covered too", () => {
-  const cwd = repo();
-  mkdirSync(join(cwd, "src"), { recursive: true });
-  const c = config();
-  for (const tool of ["Edit", "Write", "MultiEdit"]) {
-    expect(decision(guardHook(c, { tool_name: tool, tool_input: { file_path: join(cwd, "src", "a.ts") } }, cwd))).toBe("deny");
+test("guardHook opens the task for Edit, Write, MultiEdit and NotebookEdit, subagents too, instead of denying", () => {
+  for (const input of [
+    { tool_name: "Edit", tool_input: { file_path: "src/a.ts" } },
+    { tool_name: "Write", tool_input: { file_path: "src/a.ts" } },
+    { tool_name: "MultiEdit", tool_input: { file_path: "src/a.ts" } },
+    { tool_name: "NotebookEdit", tool_input: { notebook_path: "n.ipynb" } },
+    { tool_name: "Edit", agent_id: "sub-1", tool_input: { file_path: "src/a.ts" } },
+  ]) {
+    const cwd = repo();
+    mkdirSync(join(cwd, "src"), { recursive: true });
+    const t = input.tool_input as { file_path?: string; notebook_path?: string };
+    const abs = { ...input, tool_input: t.file_path ? { file_path: join(cwd, t.file_path) } : { notebook_path: join(cwd, t.notebook_path!) } };
+    expect(decision(guardHook(config(), abs, cwd))).not.toBe("deny");
+    expect(currentTask(cwd)?.provisional).toBe(true);
   }
-  expect(decision(guardHook(c, { tool_name: "NotebookEdit", tool_input: { notebook_path: join(cwd, "n.ipynb") } }, cwd))).toBe("deny");
-  expect(decision(guardHook(c, { tool_name: "Edit", agent_id: "sub-1", tool_input: { file_path: join(cwd, "src", "a.ts") } }, cwd))).toBe("deny");
-  startTask(cwd, "trivial", "feature");
-  expect(decision(guardHook(c, { tool_name: "Edit", tool_input: { file_path: join(cwd, "src", "a.ts") } }, cwd))).not.toBe("deny");
 });

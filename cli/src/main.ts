@@ -52,7 +52,7 @@ import { verifyMode } from "./verify-guard";
 import { acceptanceLine, acceptanceProblem, addAcceptance, currentTask, endTask, gate, gitStatusHash, isSawProject, markUntaskedEdit, noteUnverifiedExit, noChecksWarning, pickTier, recordCheck, recordVerifiedTree, reclassifyTask, retierTask, reviewEvidence, statusProblems, setPhase, staleMessage, staleTask, startTask, storedTreeHash, storeTreeHash, takeUnverifiedExit, taskReport, writeStatusFile, taskStatus, taskSkills, taskSteps, type Status, editOpensProvisional, openProvisional } from "./task";
 import { routingMode } from "./routing-guard";
 import { subagentHook } from "./subagent";
-import { reviewerStarted, reviewerStopped, signedMode, signReview, waiveReview } from "./signed-review";
+import { reviewerStarted, reviewerStopped, signedMode, signReview, stopReviewsFromPrompt, waiveReview } from "./signed-review";
 import { syncBranchTypes, syncPermissionRules, syncStopCap } from "./sync-rules";
 import { patchToml, readToml, stringifyToml } from "./toml";
 import { applyProfile, parseProfiles } from "./profiles";
@@ -709,7 +709,17 @@ export function run(argv: string[], cwdArg?: string): number {
     }
     const budget = budgetHook(cwd, resolved.config, currentTask(cwd), input);
     if (budget) logEvent(cwd, resolved.config, "warn", "budget", String(budget.systemMessage));
-    const nudge = routerNudge(cwd, resolved.config, typeof (input as { prompt?: unknown }).prompt === "string" ? (input as { prompt: string }).prompt : undefined, input as { permission_mode?: unknown });
+    const prompt = typeof (input as { prompt?: unknown }).prompt === "string" ? (input as { prompt: string }).prompt : undefined;
+    const nudge = routerNudge(cwd, resolved.config, prompt, input as { permission_mode?: unknown });
+    // The owner saying stop the reviews: waive them for this task and tell the agent.
+    let stopped: string | undefined;
+    try {
+      stopped = prompt !== undefined ? stopReviewsFromPrompt(cwd, prompt) : undefined;
+    } catch {
+      // Not recorded: the agent still sees the owner's words.
+    }
+    if (stopped) logEvent(cwd, resolved.config, "warn", "review.waived", "owner stopped the reviews from a prompt");
+    const stopOut = stopped ? { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: `[saw reviews] ${stopped}` } } : undefined;
     const missingTrail = trailWarning(resolved.config);
     const trailOut = missingTrail ? { systemMessage: `saw: ${missingTrail}`, hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: `[saw trail] ${missingTrail}` } } : undefined;
     const auto = currentTask(cwd);
@@ -717,7 +727,7 @@ export function run(argv: string[], cwdArg?: string): number {
     if (nudge) logEvent(cwd, resolved.config, "info", "nudge", "no saw task open: pointed the agent at the router skill");
     const rec = recommendHook(cwd, resolved.config, input);
     if (rec) logEvent(cwd, resolved.config, "info", "recommend", "suggested MCP servers or skills for this prompt");
-    const outs = [trailOut, nudge, contextHook(cwd, resolved.config, input), budget, rec].filter((o) => o !== undefined);
+    const outs = [stopOut, trailOut, nudge, contextHook(cwd, resolved.config, input), budget, rec].filter((o) => o !== undefined);
     if (outs.length === 1) console.log(JSON.stringify(outs[0]));
     else if (outs.length > 1) {
       // One hook, one JSON object: join the nudges.
