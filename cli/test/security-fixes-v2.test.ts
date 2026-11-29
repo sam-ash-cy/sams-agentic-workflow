@@ -73,7 +73,7 @@ test("reviewers may only read and run tests in the shell", () => {
 test("reviewers may cd into the repo and read saw's task state", () => {
   const ok = (command: string) => reviewerGuard({ tool_name: "Bash", agent_type: "code-reviewer", tool_input: { command } });
   for (const c of ["cd C:/repo && git diff origin/release/v2.0.0 --stat | tail -60 && saw task status 2>&1 | head", "cd /r && bun run test", "saw config get automation", "git -C /r diff --stat"]) expect(ok(c)).toBeUndefined();
-  for (const c of ["saw task record code_review pass", "saw config set x y", "cd /r && touch x"]) expect(ok(c)?.decision).toBe("deny");
+  for (const c of ["saw task record code_review pass", "saw config set x y", "cd /r && touch x", "cat x >&1evil", "cat x 2>&1out", "cat x &>out"]) expect(ok(c)?.decision).toBe("deny");
 });
 
 test("a verdict delivered through the hand-back tool is signed", () => {
@@ -83,6 +83,19 @@ test("a verdict delivered through the hand-back tool is signed", () => {
   const verdict = "Report.\n```json\n" + JSON.stringify({ verdict: "pass", findings: [] }) + "\n```";
   writeFileSync(t, JSON.stringify({ message: { content: [{ type: "tool_use", name: "SubagentHandback", input: { message: verdict } }] } }) + "\n");
   const r = signReview(cwd, config, { agent_type: "code-reviewer", agent_id: "r", last_assistant_message: "Handed back.", agent_transcript_path: t });
+  expect(r?.verdict).toBe("pass");
+});
+
+test("a hand-back written just after the hook starts is still found", async () => {
+  const { cwd, config } = repo();
+  startTask(cwd, "standard", "feature");
+  const t = join(mkdtempSync(join(tmpdir(), "saw-t-")), "t.jsonl");
+  writeFileSync(t, "");
+  const verdict = "```json\n" + JSON.stringify({ verdict: "pass", findings: [] }) + "\n```";
+  // The transcript line lands 150 ms after SubagentStop fires (a flush race).
+  const late = Bun.spawn(["bun", "-e", `await Bun.sleep(150); require("fs").appendFileSync(${JSON.stringify(t)}, ${JSON.stringify(JSON.stringify({ message: { content: [{ type: "tool_use", name: "SubagentHandback", input: { message: verdict } }] } }) + "\n")})`]);
+  const r = signReview(cwd, config, { agent_type: "code-reviewer", agent_id: "r", last_assistant_message: "Handed back.", agent_transcript_path: t });
+  await late.exited;
   expect(r?.verdict).toBe("pass");
 });
 

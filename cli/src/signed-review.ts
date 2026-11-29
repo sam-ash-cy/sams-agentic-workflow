@@ -119,7 +119,12 @@ export function signReview(
     return undefined;
   }
   // A reviewer may end with a hand-back tool call; its message carries the verdict then.
-  const v = parseVerdict(input.last_assistant_message) ?? parseVerdict(handbackMessage(transcript));
+  let v = parseVerdict(input.last_assistant_message) ?? parseVerdict(handbackMessage(transcript));
+  // SubagentStop can fire before the hand-back line is flushed: look again for up to a second.
+  for (let i = 0; !v && i < 10; i++) {
+    Bun.sleepSync(100);
+    v = parseVerdict(handbackMessage(transcript));
+  }
   if (!v) {
     logEvent(cwd, config, "warn", "review.unsigned", `${agent} ended without a JSON verdict, so ${check} isn't signed`, { agent });
     return undefined;
@@ -274,7 +279,8 @@ export function readOnlyShell(command: string): boolean {
   const bare = command.replace(/'[^']*'/g, "Q").replace(/"(?:[^"\\$`]|\\.)*"/g, "Q");
   if (/\$\(|`|<\(|>\(/.test(bare)) return false;
   // A descriptor copy (2>&1) writes nothing; drop it so its & isn't read as a background split.
-  const split = (s: string): string[] => s.replace(/\d*>&\d+/g, " ").split(/\s*(?:&&|\|\||;|\||&|\n)\s*/);
+  // Anchored: >&1evil is a redirect to the file "1evil", not a descriptor copy.
+  const split = (s: string): string[] => s.replace(/\d*>&\d+(?=$|[\s;&|])/g, " ").split(/\s*(?:&&|\|\||;|\||&|\n)\s*/);
   // Structure from the blanked copy; flags from a quote-stripped one, so '--output=x' is
   // still seen. Splitting the stripped copy can only add segments: it fails closed.
   return split(bare).every(readOnlyCommand) && split(command.replace(/["'\\]/g, "")).every(readOnlyCommand);
