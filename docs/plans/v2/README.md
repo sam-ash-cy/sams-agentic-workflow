@@ -161,7 +161,7 @@ None of them conflicts with the v2 plans, because they describe v1 behaviour. Ea
 
 ## Amendment 2026-11-28 (2): grilling decisions D19–D26
 
-**2.0.0 = the core loop:** betas 00 → 01 → 02 → 03 → 04 → 12, then rc.1. Plans 05–11 become 2.1+ (05 connectors is still the Linear path, so Linear is 2.1). Pulled forward into 2.0.0: `saw migrate` for removed and merged keys (into 00) and the "reviews and commits with no prompt" eval (into 04).
+**2.0.0 = the core loop:** betas 00 → 01 → 02 → 03 → 04 → 12, plus 13 (session learning, from 2026-11-29), then rc.1. Plans 05–11 become 2.1+ (05 connectors is still the Linear path, so Linear is 2.1). Pulled forward into 2.0.0: `saw migrate` for removed and merged keys (into 00) and the "reviews and commits with no prompt" eval (into 04).
 
 **Trivial tier (00/04):** no plan, ADR or arch review. One code-reviewer pass with a security section, then commit and push.
 
@@ -215,3 +215,14 @@ Plan 00 acceptance additions:
 - A raw `grep` on source before any trail call is denied.
 - With trail off PATH, every prompt shows the fix.
 - Asking a question opens no task.
+
+## Amendment 2026-11-29: every step learns from its failures (D42–D47)
+
+| Beta | Plan | Delivers |
+|---|---|---|
+| beta.13 | [13 Session learning](13-session-learning.md) | A mistake ledger fed by every step's failure signals and by owner corrections; a session rule after the first hit and a deny on the second; corrections gate Stop; lessons promoted down the enforcement ladder; a regression check on promoted fixes; `on_fail` on every process stage |
+
+- Part of the 2.0.0 core loop. It depends on 00 only, can be built in parallel with 01–04, and must merge before rc.1.
+- **01:** the stage schema gains `on_fail = { signals, learn }`, and `saw org lint` fails on a stage with no failure signal.
+- **04:** each `sdlc` stage declares its failure signals. Rework transitions (`verify → build`, `review → build`) are logged as mistakes for the stage that is sent back.
+- **11:** the `regress-session-learning` eval joins the 2.0.0 exit criteria.

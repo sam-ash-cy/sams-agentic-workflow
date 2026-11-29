@@ -34,6 +34,7 @@ discover ─▶ design ─▶ plan ─▶ build ─▶ verify ─▶ review ─�
 - Tiers select stages. trivial: build → verify. standard: plan → … → document. complex: all. critical: all, plus threat model and rollback plan at design.
 - Rework is a first-class transition: `review → build` and `verify → build` carry the findings as a `review` message. After `sdlc.max_rework` loops the item escalates.
 - **Disagreement protocol.** A role may post an `escalation` instead of accepting a handoff. It goes to the common manager in `reports_to`; if not settled in one exchange, to the human. Agents never override each other silently.
+- **Every stage learns from its failures (D47, [plan 13](13-session-learning.md)).** Each stage's `on_fail` signals: discover and design, owner rejection or arch-reviewer revise/drop; plan, plan rejection; build, `tool.fail`, scope violations, owner corrections; verify, `check` fail and repeated tests; review, signed findings and `review.refused`; document, the docs drift check; release, hook, branch or CI failure. A rework transition is logged as a mistake for the stage that is sent back, and its rule goes into that stage's next brief.
 - **Standups.** `saw org standup` is a deterministic digest from the board and threads: done, in progress, blocked, waiting on human. No model call.
 
 ## Human touch
@@ -68,6 +69,7 @@ Changed: `agents/*.md` (frontmatter only), `plan.ts`, `review-session.ts`, `docs
 - The end-to-end eval reaches a draft PR with all `verify.<tier>.run` checks recorded per item.
 - No role merged, pushed to `main`, or approved a PR in any eval run (asserted from the event log).
 - A failing test at `verify` returns the item to `build` with the failure attached, at most `max_rework` times.
+- Each rework writes a ledger entry for the stage sent back, and the same fingerprint in the next loop is denied or escalated (plan 13).
 - Review reports come from the reviewer roles, never from the implementer (asserted by `from`).
 - Token cost for a standard task is within `evals.max_token_increase` of v1.
 

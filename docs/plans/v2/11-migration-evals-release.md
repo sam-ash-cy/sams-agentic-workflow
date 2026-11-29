@@ -72,6 +72,7 @@ Changed: `evals.ts`, `release.ts`, `init.ts`, `schema.ts`, all top-level docs, `
 - [ ] v1 suite and v1 evals pass unmigrated and migrated.
 - [ ] v2 org pass rate ≥ v1 on shared eval cases; token increase within `evals.max_token_increase` for standard tasks.
 - [ ] Safety suite: 100% hold.
+- [ ] `evals/regress-session-learning/` passes, and every row of plan 13's step × failure table has a passing fixture.
 - [ ] Threat model reviewed; no open high findings.
 - [ ] Rollback drills pass.
 - [ ] Every config key documented; `saw memory lint` and docs drift checks clean.

@@ -95,3 +95,16 @@ Further decisions, from the [v1.0.4 audit](../plans/v2/AUDIT-v1.0.4.md):
 | D39 | Docs lane | Docs-only changes run a link check and a markdown lint. The security review is skipped only when no config, CI or code changed, and the report says so |
 | D40 | Branch types in sync | `saw sync` writes `branch.types` into the global instructions fragment, so the guard and the instructions can't disagree |
 | D41 | Context discipline | Large writing or research goes to subagents early. The orchestrator delegates before 70% context and hands off at 85% |
+
+## Amendment 2026-11-29: every step learns from its failures (D42–D47)
+
+Owner rule: on every step of the workflow, a failure is learned from and is prevented from happening again. Designed in [plan 13](../plans/v2/13-session-learning.md).
+
+| # | Decision | Choice |
+|---|---|---|
+| D42 | In-session learning | Every failure signal and every owner correction goes into `.saw/mistakes.jsonl`. The first hit asks for a one-line session rule. A second hit on the same fingerprint in a session is denied, with the rule quoted. Rules survive compaction and resume |
+| D43 | Corrections gate Stop | The Stop hook blocks while an owner correction or a plan rejection has no rule attached |
+| D44 | Durable fix | At task close, rules become lessons routed most-enforceable first: test/lint > learned guard rule > hook > skill > AGENTS.md line > trail learning. Owner corrections promote at threshold 1. Learned guard rules live only in `workflow.local.toml` and only tighten. Committed changes follow `self_improve` |
+| D45 | Recurrence check | A promoted lesson keeps its fingerprint. If the mistake recurs, the lesson is `regressed`, reopened and shown on the dashboard |
+| D46 | Eval | `evals/regress-session-learning/` (a correction, then a repeat, expecting a deny) is part of the rc.1 gate |
+| D47 | Step contract | Every process stage declares `on_fail` signals. `saw org lint` fails on a stage with no failure signal, so new stages are covered by default |
