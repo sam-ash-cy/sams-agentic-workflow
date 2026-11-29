@@ -7,6 +7,7 @@
 // (stop_hook_active); this is the durable backstop.
 
 import type { Table } from "./defaults";
+import { reviewerAdvice, signedMode } from "./signed-review";
 import { currentTask, isSawProject, statusProblems, taskStatus, unverifiedChanges } from "./task";
 
 export const verifyMode = (config: Table): "soft" | "hard" => (((config.verify ?? {}) as { mode?: string }).mode === "hard" ? "hard" : "soft");
@@ -30,6 +31,9 @@ export function verifyBlock(config: Table, cwd: string): { decision: "deny"; rea
   const s = taskStatus(cwd, config, task);
   if (s.floor) return { decision: "deny", reason: `verify: ${s.floor}, then verify it (or set verify.mode soft)` };
   if (s.label === "Verified") return undefined;
+  if (signedMode(config)) {
+    return { decision: "deny", reason: `verify: the ${task.tier} task is ${s.label} (${statusProblems(s)}).${reviewerAdvice(s)} Run the other checks with \`saw run <check>\`, before committing, pushing or opening a PR` };
+  }
   return {
     decision: "deny",
     reason: `verify: the ${task.tier} task is ${s.label} (${statusProblems(s)}). Run each with \`saw run <check>\`, or \`saw task record <check> pass|fail --note "..."\` for reviews, before committing, pushing or opening a PR (or set verify.mode soft)`,

@@ -22,9 +22,30 @@ export function phaseSetting(config: Table, role: string, tier?: string): { mode
   const e = pick("effort");
   const effort = e && EFFORTS.includes(e) ? e : undefined;
   if (models.mode === "single") return { model: "inherit", effort };
-  const alias = pick("model") ?? models.roles?.[role] ?? "mid";
-  // A role maps to cheap | mid | strong, or straight to a model name.
-  return { model: typeof models[alias] === "string" ? (models[alias] as string) : alias, effort };
+  const roles = (models.roles ?? {}) as Record<string, unknown>;
+  const paired = tier ? pairEntry(roles[PAIRS[role] ?? ""], tier) : undefined;
+  const plain = typeof roles[role] === "string" ? (roles[role] as string) : undefined;
+  const alias = pick("model") ?? paired ?? plain ?? "mid";
+  return { model: aliasModel(models, alias), effort };
+}
+
+// A role maps to cheap | mid | strong, or straight to a model name.
+const aliasModel = (models: Record<string, unknown>, alias: string): string => (typeof models[alias] === "string" ? (models[alias] as string) : alias);
+
+// D28 pairing tables: models.roles.implementer|reviewer.<tier> cover these roles.
+const PAIRS: Record<string, string> = { implement: "implementer", review: "reviewer", security_review: "reviewer" };
+function pairEntry(table: unknown, tier: string): string | undefined {
+  // models.roles.reviewer = "opus" applies to every tier.
+  if (typeof table === "string") return table || undefined;
+  const v = typeof table === "object" && table ? (table as Record<string, unknown>)[tier] : undefined;
+  return typeof v === "string" && v ? v : undefined;
+}
+
+// The reviewer model for a tier, and the second-opinion model when one is set.
+export function reviewerModels(config: Table, tier: string): { reviewer: string; second_opinion?: string } {
+  const models = (config.models ?? {}) as Record<string, unknown> & { roles?: Record<string, unknown> };
+  const second = pairEntry(models.roles?.second_opinion, tier);
+  return { reviewer: modelFor(config, "review", tier), second_opinion: second && models.mode !== "single" ? aliasModel(models, second) : undefined };
 }
 
 export function modelFor(config: Table, role: string, tier?: string): string {

@@ -4,12 +4,14 @@
 
 import { homedir } from "node:os";
 import { isAbsolute, relative, resolve as resolvePath, sep } from "node:path";
-import { branchSettings, currentBranch, onBase, worktreeTask } from "./branch";
+import { autoActionGuard, branchNameGuard, branchSettings, currentBranch, onBase, worktreeTask } from "./branch";
 import type { Table } from "./defaults";
 import { currentTask } from "./task";
 import { guardAgent, implementerEdit } from "./model-guard";
 import { testsFirstEdit } from "./tests-first";
-import { routingEdit } from "./routing-guard";
+import { routingBash, routingEdit } from "./routing-guard";
+import { trailGuard } from "./trail";
+import { reviewerGuard } from "./signed-review";
 import { verifyBlock } from "./verify-guard";
 import { REVIEW_KEY } from "./review-session";
 
@@ -165,6 +167,10 @@ export function guardCommand(config: Table, command: string, cwd = process.cwd()
     const level = autonomy.level === "suggest" ? "never" : levels[action];
     if (level === "never") return { decision: "deny", reason: `autonomy: ${action} is ${autonomy.level === "suggest" ? "off under autonomy.level = suggest" : "set to never"}` };
     if (level === "ask") return { decision: "ask", reason: `autonomy: ${action} needs your approval` };
+    if (level === "allow") {
+      const target = autoActionGuard(config, action, cmd, cwd);
+      if (target) return target;
+    }
   }
   if (safety.destructive_approval && DESTRUCTIVE.test(cmd)) return { decision: "ask", reason: "safety.destructive_approval: destructive command" };
   if (safety.deploy_approval && DEPLOY.test(cmd)) return { decision: "ask", reason: "safety.deploy_approval: deploy or publish command" };
@@ -223,8 +229,17 @@ export function rewriteCommand(config: Table, command: string): string | undefin
 // holding the key could sign a review that never ran.
 const REVIEW_KEY_ACCESS = [new RegExp(REVIEW_KEY), /\.saw[\\/]+\S*[*?[]/];
 
-export function reviewKeyAccess(toolInput: unknown): boolean {
-  const text = typeof toolInput === "object" && toolInput ? Object.values(toolInput).filter((v) => typeof v === "string").join("\n") : "";
+// Only fields that name what a tool touches: paths, globs and shell commands. Prompts,
+// descriptions, messages, file contents and Grep's regex only mention text (the
+// subagent a prompt starts is guarded on its own tool calls).
+const PATH_FIELDS = ["file_path", "path", "notebook_path", "glob", "command"];
+
+export function reviewKeyAccess(toolInput: unknown, toolName?: string): boolean {
+  if (typeof toolInput !== "object" || !toolInput) return false;
+  const input = toolInput as Record<string, unknown>;
+  // Glob's pattern is a path glob; Grep's is a regex over file contents.
+  const fields = toolName === "Grep" ? PATH_FIELDS : [...PATH_FIELDS, "pattern"];
+  const text = fields.map((f) => input[f]).filter((v): v is string => typeof v === "string").join("\n");
   return REVIEW_KEY_ACCESS.some((re) => re.test(text));
 }
 
@@ -238,27 +253,31 @@ export const READ_ONLY_TOOLS = ["Read", "Grep", "Glob", "LS", "NotebookRead"];
 // null: not a read-only call, run the full guard.
 export function readOnlyGuard(input: { tool_name?: string; tool_input?: unknown }): Record<string, unknown> | undefined | null {
   if (!READ_ONLY_TOOLS.includes(input.tool_name ?? "")) return null;
-  return reviewKeyAccess(input.tool_input) ? REVIEW_KEY_DENY : undefined;
+  return reviewKeyAccess(input.tool_input, input.tool_name) ? REVIEW_KEY_DENY : undefined;
 }
 
 // Settings that can't be parsed: one typo must not lock the session. Calls that
 // change something ask (so the file can still be fixed, and saw doctor run);
 // anything else, subagents included, goes through. The review key stays denied.
 export function unreadableSettingsGuard(input: { tool_name?: string; tool_input?: unknown }, problem: string): Record<string, unknown> | undefined {
-  if (reviewKeyAccess(input.tool_input)) return REVIEW_KEY_DENY;
+  if (reviewKeyAccess(input.tool_input, input.tool_name)) return REVIEW_KEY_DENY;
   if (!["", "Bash", "Edit", "Write", "MultiEdit", "NotebookEdit"].includes(input.tool_name ?? "")) return undefined;
   return { systemMessage: `saw guard: ${problem}`, hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: `saw guard: ${problem}; approve this call, or fix the file first` } };
 }
 
-export function guardHook(config: Table, input: { tool_name?: string; session_id?: string; agent_id?: unknown; tool_input?: { command?: unknown; file_path?: unknown; notebook_path?: unknown; subagent_type?: unknown; model?: unknown } }, cwd = process.cwd()): Record<string, unknown> | undefined {
+export function guardHook(config: Table, input: { tool_name?: string; session_id?: string; agent_id?: unknown; agent_type?: unknown; tool_input?: { command?: unknown; file_path?: unknown; notebook_path?: unknown; subagent_type?: unknown; model?: unknown } }, cwd = process.cwd()): Record<string, unknown> | undefined {
   const t = input.tool_input;
-  if (reviewKeyAccess(t)) {
+  if (reviewKeyAccess(t, input.tool_name)) {
     return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "saw guard: ~/.saw/review-key signs saw's review records; no tool may read, list or change it" } };
   }
+  const reviewer = reviewerGuard(input);
+  if (reviewer) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `saw guard: ${reviewer.reason}` } };
   const edit = ["Edit", "Write", "MultiEdit", "NotebookEdit"].includes(input.tool_name ?? "");
   const wrongModel = ["Agent", "Task"].includes(input.tool_name ?? "") && t ? guardAgent(config, t) : undefined;
   const g: Verdict = input.tool_name === "Bash" && typeof t?.command === "string"
-    ? guardCommand(config, t.command, cwd)
+    ? [branchNameGuard(config, normalise(blankQuotedData(t.command)), cwd), routingBash(config, t.command, cwd, input.session_id), trailGuard(config, input, cwd)].reduce(strictestVerdict, guardCommand(config, t.command, cwd))
+    : input.tool_name === "Grep"
+      ? trailGuard(config, input, cwd)
     : wrongModel
       ? { decision: "deny", reason: wrongModel }
       : edit
@@ -280,8 +299,8 @@ const COMMIT = /(?:^|[;&|\n("'`]\s*)git\s+(?:(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?)\s
 // features.branch_guard: no commit on [branch].base, and no edit there while a
 // non-trivial task is open. Asks git only for those calls.
 export function baseBranchGuard(config: Table, tool: string, command: string, cwd: string, branch?: (cwd: string) => string, filePath?: string): Verdict {
-  const s = branchSettings(config);
-  if (!s.enabled) return undefined;
+  if (!((config.features ?? {}) as Record<string, boolean>).branch_guard) return undefined;
+  const s = branchSettings(config, cwd);
   const edit = ["Edit", "Write", "MultiEdit", "NotebookEdit"].includes(tool);
   const commit = tool === "Bash" && COMMIT.test(command);
   if (!edit && !commit) return undefined;

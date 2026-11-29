@@ -245,7 +245,8 @@ Claude Code runs these from the plugin's `hooks/hooks.json`; you don't call them
 | `saw format-hook` | PostToolUse | Runs `checks.format` after each edit. |
 | `saw session-hook` | PreToolUse | One session per unit (`[sessions]`); blocks `gh pr create` until a review session is recorded when `[review_session]` is on. |
 | `saw failure-hook` | PostToolUseFailure | Logs failed tool calls to the event log; on a Figma MCP limit, points the agent at the browser. |
-| `saw session-start` | SessionStart | Warns when the session's model isn't `models.roles.plan`; adds the about-me profile to the context. |
+| `saw session-start` | SessionStart | Warns when the session's model isn't `models.roles.plan`; adds the about-me profile to the context. After a compact (`source: "compact"`) it puts the open task's state back: tier, playbook, phase, plan, checks still to run, reviewers to call, open findings. At startup it says once when a settings file uses old or deprecated keys (`saw migrate`). |
+| `saw pre-compact` | PreCompact | Prints what the compaction summary must keep: the open task, its step and the open review findings (from failing signed verdicts). Silent with no task open; never blocks. |
 | `saw subagent-hook` | SubagentStop | Reads the subagent's transcript for Edit/Write/MultiEdit/NotebookEdit targets in this repo: logs `subagent.edits` against the open task, or with no task open arms the same untasked-edit Stop check a main-session edit does. Never blocks. |
 | `saw style-check` | Stop | Warns (`soft`) or asks for a rewrite (`hard`) when a reply is over the word cap. |
 
@@ -380,7 +381,7 @@ effort = "high"
 | `verify.<tier>.extends` | complex: `standard`; critical: `complex` | Inherit another tier's checks. |
 | `verify.mode` | `"soft"` | `hard` (needs `features.verify_hook`, a saw project with an open task): saw guard denies `git commit`, `git push` and `gh pr create` until the task is `Verified` and not below its tier floor, naming the failed and not-run checks. `soft`: only the Stop gate. With no task open, the same commands are denied while the working tree has changes (staged or not, untracked included) that the last `Verified` task close didn't record; a clean tree, or one matching that record, goes to the other rules, so closing a task unverified with `saw task end --reason` no longer lifts the hold. **G** (a committed `workflow.toml` can go hard, never soft) |
 | `verify.allow_unconfigured` | `[]` | Required mechanical checks that may have no `checks.<name>` command without blocking `Verified` (shown as skipped). Any other required check with no command makes the task `Not verified` ("not configured"). `saw config set verify.*` from the agent asks you first. |
-| `verify.require_review_evidence` | `"off"` | `off`; `agent` (a reviewer report via `--report`, or a review session); `review_session` (only a signed `saw review-session run`). **G** |
+| `verify.require_review_evidence` | `"off"` | `off`; `agent` (a reviewer report via `--report`, or a review session); `review_session` (only a signed `saw review-session run`); `signed` (only a reviewer subagent's signed verdict; the `automation = "auto"` default, see [below](#automation-baseline-keys-200-beta1)). **G** |
 
 ### `[sessions]`, `[review_session]`, `[audit]`
 
@@ -465,6 +466,44 @@ effort = "high"
 | `safety.no_secrets` | `true` | No reading `.env` files into the session (`.env.example` is fine). **G** |
 | `safety.deny` | `["rm -rf","git push --force","git push -f","curl \| sh"]` | Denied commands; spellings are normalised. Project entries are added. **G** |
 
+### Automation baseline keys (2.0.0-beta.1)
+
+`automation` sets the `auto` column as presets; a key set in the same layer wins, and from a committed `workflow.toml` the preset can't loosen a guarded key.
+
+| Key | Default (`auto`) | `assisted` | Purpose |
+|---|---|---|---|
+| `automation` | `"auto"` | | `auto`, `assisted` (v1's soft defaults) or `manual` (also `routing.auto = "off"`). `SAW_AUTOMATION` moves the built-in default. |
+| `routing.auto` | `"start"` | `"open"` | `start`: a code prompt opens a full task from the rules classifier (silent on questions, chat and plan mode) and fast-forwards first. |
+| `branch.types` | `feat fix hotfix plan docs refactor test chore ci perf build revert release` | same | Prefixes a branch name may use. `saw sync` writes them into the global CLAUDE.md between `<!-- saw:branch-types -->` markers (global layer only). |
+| `branch.enforce_names` | `true` | `false` | Guard denies creating or pushing a branch whose name isn't `<type>/<description>`. |
+| `branch.base`, `repo.protect.branch` | `"auto"` | `"main"` | `auto`: `gh repo view`, then `origin/HEAD`, then `main`, then `master`; cached in `.saw/base.json` for a day. |
+| `branch.fast_forward` | `true` | `false` | Fetch and fast-forward at task start when the tree is clean; never rebases. |
+| `trail.mode` | `"hard"` | `"soft"` | `hard`: raw grep, rg, cat, `sed -n` and head on source are denied until a trail call has run in the task. |
+| `verify.require_review_evidence` | `"signed"` | `"off"` | `signed`: only a reviewer subagent's verdict, signed by the SubagentStop hook (`.saw/signed-reviews.jsonl`, HMAC with the machine's review key), passes a review check, and only for the tree it reviewed; the main session's `saw task record code_review` is refused. **G** |
+| `verify.stop_block_cap` | `3` | `0` | Stop blocks in a row before Claude Code lets the agent stop; `saw sync` writes `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` (0 leaves Claude Code's default, and a value you set by hand is kept). |
+| `autonomy.actions.commit`, `autonomy.actions.push`, `safety.push` | `"allow"` | v1 levels | Commit and push without asking, only to a convention-named branch that isn't the base; force, `+refspec` and `--mirror` are denied, tags and branch deletes ask. `saw sync` writes the Claude Code rules: allow `git commit`/`git push`, ask `gh pr create`, deny force-push, merge and publish (tracked in `.saw/permission-rules.json`). **G** |
+| `models.roles.implementer.<tier>`, `models.roles.reviewer.<tier>`, `models.roles.second_opinion.critical` | mid/mid/strong/strong; strong for every reviewer; mid | v1 roles | D28 pairing: the stronger model goes where mistakes cost most. |
+| `budgets.task.<tier>`, `budgets.daily_usd`, `budgets.max_turns` | 1/5/15/30, 50, 200 | 0 (no cap) | Caps for headless runs (autopilot passes `--max-turns` and the per-item cap). |
+| `features.insights` | `true` | same | Sets `features.retro`, `features.metrics` and `features.audit`. |
+| `features.context` | `true` | same | Sets `features.style_hook`, `features.compact_nudge` and `features.budgets`. |
+| `features.recommend` | `true` | same | Also sets `features.skill_finder`. |
+| `pipeline.stages` | `["grill","skills","docs"]` | same | Optional task stages; each sets the old toggle (`grilling`, `task_skills`, `docs_step`). |
+| `features.obsidian`, `features.about_me`, `features.advisor` | `false` | `true` | Opt-in under `auto`: these move out to mods. |
+
+Commands added with it:
+
+| Command | What it does |
+|---|---|
+| `saw task reclassify --tier <t> --playbook <p>` | Fixes the tier or playbook of a task opened from the prompt, once per task. |
+| `saw task start ... --port-from <repo>` | Names the source repo the work ports from; adds `port-reviewer` to the reviewers. |
+| `saw doctor` (plugin version) | Warns when the installed plugin snapshot differs from its marketplace source or from this `saw`, with the fix: `claude plugin marketplace update sams-agentic-workflow`, then `claude plugin update`, then restart. Session start says the same once. |
+| `saw doctor --fix [--untrack]` | `--fix` repairs `.gitignore`; with `--untrack` (ask the user first) it also runs `git rm -r --cached .saw`. |
+| `saw migrate [--dry-run] [--global]` | Rewrites merged settings in `workflow.toml` and `workflow.local.toml` (`--global`: `~/.saw/config.toml` too): agreeing `retro`/`metrics`/`audit` become `features.insights`, `style_hook`/`compact_nudge`/`budgets` become `features.context`, `skill_finder` folds into `features.recommend`, and `grilling`/`task_skills`/`docs_step` become `pipeline.stages`. Groups that disagree are kept and named. Deprecated settings (`features.implementer`, `review_session.enabled`, `verify.require_review_evidence = "review_session"`) are named, not rewritten. Comments survive. |
+
+Reviewer agents (`agents/`): `code-reviewer`, `security-reviewer` (OWASP Top 10:2025, plus ASI01–05 when prompts, tools or agents change), `scope-reviewer`, `data-reviewer` and `port-reviewer`. Each is read-only (Read, Grep, Glob, Bash for tests; Edit and Write disallowed), runs the relevant tests, and ends with a JSON verdict `{verdict, findings:[{severity, confidence, file, line, evidence}]}`; findings under 80 confidence are dropped.
+
+Deprecated, removed in plan 03: `saw split` and `saw review-session` (both print a notice), `[review_session]`, and the implementer agent.
+
 Environment variables: `SAW_HOME` (moves `~/.saw`), `SAW_NO_PLUGIN` (skip plugin steps in bootstrap and doctor), `CLAUDE_CONFIG_DIR` (where bootstrap writes instead of `~/.claude`).
 
 ## Optional extras
@@ -518,8 +557,8 @@ agent-browser install
 
 - **Redact.** Tool output is scanned for secrets, email addresses and IPv4 addresses. Each value is replaced with a placeholder such as `«SECRET_1»`, `«EMAIL_2»` or `«IP_3»`. The same value keeps the same placeholder for the whole session. Secrets covered: AWS, GitHub, Anthropic, OpenAI, Stripe and Slack keys and tokens, JWTs, private key blocks, passwords in connection strings, and random-looking `KEY=` / `token:` values. The placeholder map lives only in session state. The mod never logs it or writes it to disk.
 - **Restore.** Placeholders in a tool call's input are swapped back for the real values before the tool runs, so commands and edits still work.
-- **Guard.** A Write, Edit or MultiEdit that would hardcode a new secret is denied, and the model is told to use an environment variable and an `.env.example` placeholder instead. `.env` files are exempt. Every hit shows a toast and adds a note to the model's context.
-- **False positives.** Git SHAs, hex digests, UUIDs, version numbers, loopback addresses, paths and plain words are left alone. A `KEY=` value has to look random (mixed character classes and high entropy) before it counts.
+- **Guard.** A Write, Edit or MultiEdit that would hardcode a new secret is denied, and the model is told to use an environment variable and an `.env.example` placeholder instead. `.env` files are exempt. Every hit shows a toast. The note about placeholders is added to the model's context once per session, on the first result where something was hidden; results with nothing hidden get no note.
+- **False positives.** Git SHAs, hex digests, UUIDs, version numbers, loopback addresses, paths and plain words are left alone. A `KEY=` value has to be a random-looking literal (mixed character classes and high entropy) before it counts. Code is never a secret: calls (`randomBytes(32)`), generics and indexes (`Record<string, string>`), member chains (`config.apiKey`) and names made of words (`computeCacheKey`, `ANTHROPIC_API_KEY`) are left alone, in tool output and in the edit guard. A variable whose name contains "key" or "token" only matters when its value is such a literal.
 
 | Option | Default | Meaning |
 | --- | --- | --- |

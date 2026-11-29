@@ -4,12 +4,13 @@
 
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve as resolvePath } from "node:path";
+import { branchSettings } from "./branch";
 import { DEFAULTS, ENUMS, type Table, type Value } from "./defaults";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { readIfExists } from "./fs";
 import { patchToml, readToml, stringifyToml } from "./toml";
 
-export type Layer = "default" | "global" | "project" | "local" | "override" | `enforcement=${string}`;
+export type Layer = "default" | "global" | "project" | "local" | "override" | `enforcement=${string}` | `automation=${string}`;
 
 export interface Resolved {
   config: Table;
@@ -84,6 +85,7 @@ export function validate(key: string, value: Value): string | undefined {
   const allowed = ENUMS[key];
   if (allowed && !allowed.includes(String(value))) return `"${key}" must be one of ${allowed.join(" | ")}`;
   if (key.startsWith("checks.") && typeof value !== "string") return `"${key}" must be a command string`;
+  if (key === "pipeline.stages" && (!Array.isArray(value) || value.some((s) => !["grill", "skills", "docs"].includes(String(s))))) return `"${key}" entries must be grill | skills | docs`;
   // An unknown parent would silently drop every inherited check.
   const tiers = Object.entries((DEFAULTS.verify ?? {}) as Table).filter(([, v]) => isTable(v)).map(([k]) => k);
   if (/^verify\.[a-z_]+\.extends$/.test(key) && !tiers.includes(String(value))) return `"${key}" must be one of ${tiers.join(" | ")}`;
@@ -114,7 +116,7 @@ const ACTION_RANK = ["never", "ask", "propose", "allow"];
 const LOOSER_WHEN_ON = ["features.parallel_sessions", "features.worktrees"];
 // A cloned repo may demand review evidence, never waive it.
 const EVIDENCE_KEY = "verify.require_review_evidence";
-const EVIDENCE_RANK = ["review_session", "agent", "off"];
+const EVIDENCE_RANK = ["signed", "review_session", "agent", "off"];
 // Likewise verify.mode: a cloned repo may go hard, never soft.
 const VERIFY_MODE_KEY = "verify.mode";
 const VERIFY_MODE_RANK = ["hard", "soft"];
@@ -123,6 +125,111 @@ const ENFORCEMENT_KEY = "enforcement";
 const ENFORCEMENT_RANK = ["strict", "custom", "relaxed"];
 // The modes the enforcement preset sets; it wins over each key's own value.
 export const ENFORCED_MODES = ["routing.mode", "verify.mode", "tdd.mode", "tokens.mode", "style.mode", "sessions.mode"];
+// automation: what "auto" sets. "assisted" puts back the built-in (v1) value of each
+// key, "manual" does too and stops tasks opening on their own. The preset acts as if
+// its keys were written in the layer that set it, under that layer's own keys, so a
+// committed workflow.toml can only tighten guardrails through it.
+const AUTOMATION = "automation";
+export const AUTOMATION_PRESET: Record<string, Value | (() => Value)> = {
+  "routing.auto": "start",
+  ...Object.fromEntries(ENFORCED_MODES.map((k) => [k, "hard"])),
+  "features.parallel_sessions": true,
+  "features.trail": () => onPath("trail"),
+  // D28: the stronger model goes wherever mistakes cost most.
+  "models.roles.implementer.trivial": "mid",
+  "models.roles.implementer.standard": "mid",
+  "models.roles.implementer.complex": "strong",
+  "models.roles.implementer.critical": "strong",
+  "models.roles.reviewer.trivial": "strong",
+  "models.roles.reviewer.standard": "strong",
+  "models.roles.reviewer.complex": "strong",
+  "models.roles.reviewer.critical": "strong",
+  "models.roles.second_opinion.critical": "mid",
+  // One base for branching and PRs, detected; names enforced.
+  "branch.base": "auto",
+  "repo.protect.branch": "auto",
+  "branch.enforce_names": true,
+  "branch.fast_forward": true,
+  "trail.mode": "hard",
+  // ADR 0002: only a reviewer subagent's signed verdict counts.
+  "verify.require_review_evidence": "signed",
+  // The guard holds unverified commits, so the Stop gate needn't loop 8 times.
+  "verify.stop_block_cap": 3,
+  // Commit and push to a convention-named feature branch without asking (guard.ts keeps the
+  // base branch and force out); a PR still asks. A committed safety.push can only tighten this.
+  "autonomy.actions.commit": "allow",
+  "autonomy.actions.push": "allow",
+  "safety.push": "allow",
+  // D21 provisional caps, until the pilot run (D29) sets the defaults.
+  "budgets.task.trivial": 1,
+  "budgets.task.standard": 5,
+  "budgets.task.complex": 15,
+  "budgets.task.critical": 30,
+  "budgets.daily_usd": 50,
+  "budgets.max_turns": 200,
+  // The audit's mod features are opt-in under auto (they move out to mods).
+  "features.obsidian": false,
+  "features.about_me": false,
+  "features.advisor": false,
+};
+
+// Merged feature groups (plan 00): the group key sets each member, unless the same
+// layer sets that member itself. `saw migrate` folds agreeing members into the group.
+export const FEATURE_GROUPS: Record<string, string[]> = {
+  "features.insights": ["features.retro", "features.metrics", "features.audit"],
+  "features.context": ["features.style_hook", "features.compact_nudge", "features.budgets"],
+  "features.recommend": ["features.skill_finder"],
+};
+// pipeline.stages entries and the toggles they replace.
+export const STAGE_FEATURES: Record<string, string> = { grill: "features.grilling", skills: "features.task_skills", docs: "features.docs_step" };
+
+// The member values one layer's group keys and pipeline.stages imply.
+function groupValues(values: Record<string, Value>): Record<string, Value> {
+  const out: Record<string, Value> = {};
+  for (const [group, members] of Object.entries(FEATURE_GROUPS)) {
+    const v = values[group];
+    if (typeof v !== "boolean") continue;
+    for (const m of members) if (!(m in values)) out[m] = v;
+  }
+  const stages = values["pipeline.stages"];
+  if (Array.isArray(stages) && !validate("pipeline.stages", stages)) {
+    for (const [stage, key] of Object.entries(STAGE_FEATURES)) if (!(key in values)) out[key] = stages.includes(stage);
+  }
+  return out;
+}
+
+// budgets.task.<tier> and budgets.max_turns for a headless run (0 = no cap).
+export function taskBudget(config: Table, tier: string): { usd: number; turns: number } {
+  const b = (config.budgets ?? {}) as { task?: Record<string, number>; max_turns?: number };
+  return { usd: Number(b.task?.[tier] ?? 0), turns: Number(b.max_turns ?? 0) };
+}
+
+// budgets.daily_usd (0 = no cap).
+export const dailyBudget = (config: Table): number => Number(((config.budgets ?? {}) as { daily_usd?: number }).daily_usd ?? 0);
+
+const pathCache = new Map<string, boolean>();
+// Whether a command is on PATH, without spawning it. Cached per PATH value.
+export function onPath(name: string): boolean {
+  const path = process.env.PATH ?? process.env.Path ?? "";
+  const slot = name + "\0" + path;
+  const hit = pathCache.get(slot);
+  if (hit !== undefined) return hit;
+  const win = process.platform === "win32";
+  const exts = win ? ["", ".exe", ".cmd", ".bat", ".ps1"] : [""];
+  const found = path.split(win ? ";" : ":").filter(Boolean).some((dir) => exts.some((ext) => existsSync(join(dir, name + ext))));
+  pathCache.set(slot, found);
+  return found;
+}
+
+function automationValues(level: Value): Record<string, Value> {
+  const out: Record<string, Value> = {};
+  for (const [name, value] of Object.entries(AUTOMATION_PRESET)) {
+    out[name] = level === "auto" ? (typeof value === "function" ? value() : value) : DEFAULT_KEYS[name]!;
+  }
+  if (level === "manual") out["routing.auto"] = "off";
+  return out;
+}
+
 export const guarded = (key: string): boolean => key.startsWith("safety.") || key.startsWith("autonomy.") || LOOSER_WHEN_ON.includes(key) || key === EVIDENCE_KEY || key === VERIFY_MODE_KEY || key === ENFORCEMENT_KEY;
 // Whether the project layer would ignore this value as looser than the default.
 export const loosens = (key: string, value: Value): boolean => guarded(key) && key in DEFAULT_KEYS && !tightens(key, DEFAULT_KEYS[key]!, value);
@@ -139,6 +246,15 @@ export function resolve(cwd: string, overrides: Record<string, Value> = {}, path
   const sources: Record<string, Layer> = Object.fromEntries(Object.keys(flat).map((k) => [k, "default" as Layer]));
   const warnings: string[] = [];
 
+  // The built-in automation level; SAW_AUTOMATION moves it (the test suite pins "assisted").
+  const builtIn = process.env.SAW_AUTOMATION;
+  if (builtIn && ENUMS[AUTOMATION]!.includes(builtIn)) flat[AUTOMATION] = builtIn;
+  for (const [key, value] of Object.entries(automationValues(flat[AUTOMATION]!))) {
+    if (value === flat[key]) continue;
+    flat[key] = value;
+    sources[key] = `automation=${flat[AUTOMATION]}`;
+  }
+
   const layers: [Layer, Record<string, Value>][] = [
     ["global", flatten(readToml(paths.global) ?? {})],
     ["project", flatten(readToml(paths.project) ?? {})],
@@ -147,6 +263,25 @@ export function resolve(cwd: string, overrides: Record<string, Value> = {}, path
   ];
 
   for (const [layer, values] of layers) {
+    const level = values[AUTOMATION];
+    if (level !== undefined && !validate(AUTOMATION, level)) {
+      const skipped: string[] = [];
+      for (const [key, value] of Object.entries(automationValues(level))) {
+        if (key in values) continue;
+        if (layer === "project" && guarded(key) && !tightens(key, flat[key]!, value)) {
+          skipped.push(key);
+          continue;
+        }
+        flat[key] = value;
+        sources[key] = `automation=${level}`;
+      }
+      if (skipped.length) warnings.push(`project: workflow.toml sets automation = "${level}", which can't loosen ${skipped.join(", ")} (kept)`);
+    }
+    for (const [key, value] of Object.entries(groupValues(values))) {
+      if (layer === "project" && guarded(key) && !tightens(key, flat[key]!, value)) continue;
+      flat[key] = value;
+      sources[key] = layer;
+    }
     for (const [key, value] of Object.entries(values)) {
       const problem = validate(key, value);
       if (problem) {
@@ -193,8 +328,12 @@ export function weakenedSafety(resolved: Resolved): string[] {
     .map((k) => `${k} = ${JSON.stringify(flat[k])} (from ${resolved.sources[k]})`);
 }
 
-// The branch PRs target: repo.protect.branch, or main.
-export const baseBranch = (config: Table): string => ((config.repo ?? {}) as { protect?: { branch?: string } }).protect?.branch || "main";
+// The branch PRs target: repo.protect.branch, or main; "auto" follows branch.base
+// (itself detected when "auto").
+export function baseBranch(config: Table, cwd = process.cwd()): string {
+  const protect = ((config.repo ?? {}) as { protect?: { branch?: string } }).protect?.branch || "main";
+  return protect === "auto" ? branchSettings(config, cwd).base : protect;
+}
 
 // Resolves a configured path, or undefined if it escapes the project (a
 // committed workflow.toml must not be able to write elsewhere).

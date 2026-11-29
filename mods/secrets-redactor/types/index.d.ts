@@ -1,6 +1,6 @@
 declare module 'claude-code' {
   interface PluginState {
-    'secrets-redactor': { vault: Vault; halt: string }
+    'secrets-redactor': { vault: Vault; halt: string; noted: boolean }
   }
 }
 

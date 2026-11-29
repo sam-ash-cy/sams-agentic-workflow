@@ -6,6 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 process.env.SAW_HOME = mkdtempSync(join(tmpdir(), "saw-home-"));
+// The v1 suite runs as automation = "assisted" (the v1 defaults); automation.test.ts and
+// the other v2 tests clear this to test the real "auto" default.
+process.env.SAW_AUTOMATION = "assisted";
 // Run from an empty directory, not this repo: guard calls that default to process.cwd()
 // (the no-task verify guard hashes the working tree) must not read local edits; that
 // made the suite slow and its results depend on the checkout. Verify-guard tests pass

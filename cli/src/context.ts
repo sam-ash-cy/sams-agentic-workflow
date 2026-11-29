@@ -8,15 +8,20 @@ import { join } from "node:path";
 import type { Table } from "./defaults";
 import { readIfExists } from "./fs";
 import { transcriptTokens } from "./metrics";
-import { currentTask, isSawProject, openProvisional } from "./task";
+import { currentTask, isSawProject, openProvisional, startTask } from "./task";
+import { fastForward, fastForwardOn } from "./branch";
 import { classify } from "./auto-route";
 
 // With no task open, routing depends on the agent picking the router skill
 // among every other skill it has, so say it on each prompt until a task opens.
 // Only the agent sees it: a banner on every prompt (questions too) is noise.
-export function routerNudge(cwd: string, config: Table, prompt?: string): Record<string, unknown> | undefined {
+// routing.auto = "start" (automation = auto): a change request opens a full task; the
+// agent fixes the rules' tier or playbook with saw task reclassify (once). Questions,
+// chat and plan-mode prompts open nothing and print nothing (D33, D34).
+export function routerNudge(cwd: string, config: Table, prompt?: string, input: { permission_mode?: unknown } = {}): Record<string, unknown> | undefined {
   const features = (config.features ?? {}) as Record<string, boolean>;
   if (!features.verify_hook || !isSawProject(cwd) || currentTask(cwd)) return undefined;
+  if (((config.routing ?? {}) as { auto?: string }).auto === "start") return startFromPrompt(cwd, config, prompt, input);
   let message = "No saw task is open. If this prompt asks for a code or config change, use the router skill first: classify it, then run `saw task start --tier <t> --playbook <p>`. Skip this for questions.";
   const auto = ((config.routing ?? {}) as { auto?: string }).auto ?? "open";
   const route = auto !== "off" && typeof prompt === "string" ? classify(prompt) : "none";
@@ -40,6 +45,27 @@ export function routerNudge(cwd: string, config: Table, prompt?: string): Record
   return {
     hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: `[saw context] ${message}` },
   };
+}
+
+function startFromPrompt(cwd: string, config: Table, prompt: string | undefined, input: { permission_mode?: unknown }): Record<string, unknown> | undefined {
+  if (input.permission_mode === "plan" || typeof prompt !== "string") return undefined;
+  const route = classify(prompt);
+  if (route === "none") return undefined;
+  const features = (config.features ?? {}) as Record<string, boolean>;
+  const playbook = route.playbook === "audit" && !features.audit ? "feature" : route.playbook;
+  const lines: string[] = [];
+  if (fastForwardOn(config)) {
+    const ff = fastForward(cwd);
+    if (ff.moved) lines.push(`Fast-forwarded the branch by ${ff.moved} commit(s) first.`);
+    if (ff.problem) lines.push(`Not up to date: ${ff.problem} Ask the user this one question before changing code.`);
+  }
+  try {
+    startTask(cwd, route.tier, playbook);
+  } catch {
+    return undefined;
+  }
+  lines.unshift(`saw opened a ${route.tier} / ${playbook} task from this prompt (rules: ${route.why.join(", ") || "default"}). If the tier or playbook is wrong, fix it once with \`saw task reclassify --tier <t> --playbook <p>\`. Run \`saw task status\` before reporting.`);
+  return { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: `[saw context] ${lines.join(" ")}` } };
 }
 
 // Current context size = the prompt tokens of the latest assistant turn
@@ -78,10 +104,14 @@ export function nudgeFor(config: Table, tokens: number, alreadyFired: number[]):
   // Highest threshold crossed that hasn't fired yet; lower ones are implied.
   const handoff = c.handoff_at ?? 0.85;
   if (share >= handoff && !alreadyFired.includes(handoff)) {
+    // Under automation = "auto" compaction keeps the task (PreCompact + SessionStart), so no handoff is asked for.
+    const auto = (config as { automation?: string }).automation === "auto";
     return {
       share: handoff,
       level: "handoff",
-      message: `Context is ${pct}% full. Finish the current step, write a handoff (prompts/handoff.md), then start a fresh session, or /compact now with a focus, e.g. "/compact keep the plan and open findings".`,
+      message: auto
+        ? `Context is ${pct}% full. Finish the current step, then /compact; saw keeps the task, its step and the open review findings across it.`
+        : `Context is ${pct}% full. Finish the current step, write a handoff (prompts/handoff.md), then start a fresh session, or /compact now with a focus, e.g. "/compact keep the plan and open findings".`,
     };
   }
   const due = [...(c.suggest_compact_at ?? [])].sort((a, b) => b - a).find((t) => share >= t && t < handoff);

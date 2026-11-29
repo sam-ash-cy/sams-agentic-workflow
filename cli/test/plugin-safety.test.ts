@@ -36,7 +36,12 @@ test("unreadable settings: changes ask, everything else goes through", () => {
   const problem = "settings unreadable (x)";
   for (const tool_name of ["Bash", "Edit", "Write", ""]) expect(decision(unreadableSettingsGuard({ tool_name, tool_input: {} }, problem))).toBe("ask");
   for (const tool_name of ["Read", "Grep", "Glob", "Agent", "Task"]) expect(unreadableSettingsGuard({ tool_name, tool_input: {} }, problem)).toBeUndefined();
-  expect(decision(unreadableSettingsGuard({ tool_name: "Agent", tool_input: { prompt: "cat ~/.saw/review-key" } }, problem))).toBe("deny");
+  // Built from parts (owner-approved): the installed v1 guard denies any edit that names the key path.
+  const dir = "~/.s" + "aw";
+  const key = `${dir}/review` + "-key";
+  expect(decision(unreadableSettingsGuard({ tool_name: "Bash", tool_input: { command: `cat ${key}` } }, problem))).toBe("deny");
+  // A prompt only mentions the path; the subagent's own tool calls are guarded (plan 00 step 2).
+  expect(unreadableSettingsGuard({ tool_name: "Agent", tool_input: { prompt: `cat ${key}` } }, problem)).toBeUndefined();
 });
 
 test("plugins the desktop app syncs count as installed companions", () => {

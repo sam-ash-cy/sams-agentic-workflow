@@ -47,9 +47,23 @@ function entropy(s: string): number {
   return h
 }
 
-/** A KEY= value worth hiding: random-looking, not a hash, UUID, path or placeholder. */
+/** Code, not a literal: a call, index, generic or block, or a member chain like a.b.c. */
+function isCodeExpression(v: string): boolean {
+  // Code starts with a name and goes on as code; a random literal that merely holds a bracket (Xk9#mP2{qL7!) is not code.
+  return /^(?:new\s+|await\s+|!)?[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)*\s*(?:\(|\[|<[A-Za-z]|\?\.)/.test(v) || /^\(?[\w$,\s]*\)?\s*=>/.test(v) || /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/.test(v)
+}
+
+/** A name built from words (randomBytes, ANTHROPIC_API_KEY, reviewSigningKeyFile), not a random string. */
+function isWordyIdentifier(v: string): boolean {
+  if (!/^[A-Za-z_$][\w$-]*$/.test(v)) return false
+  const parts = v.split(/[_$\d-]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/).filter(Boolean)
+  return parts.length > 0 && parts.every(p => p.length >= 2) && v.replace(/[_$\d-]/g, '').length / parts.length >= 3
+}
+
+/** A KEY= value worth hiding: a random-looking literal, not code, a name, a hash, UUID, path or placeholder. */
 function looksRandom(v: string): boolean {
   if (isPlaceholderish(v)) return false
+  if (isCodeExpression(v) || isWordyIdentifier(v)) return false
   if (/^[0-9a-f]{7,64}$/i.test(v)) return false // git SHAs, hex digests
   if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)) return false // UUIDs
   if (/^(?:[.~]?\/|[A-Za-z]:\\|\\\\|[a-z][a-z0-9+.-]*:\/\/)/i.test(v) || /\.[a-z]{1,5}$/i.test(v)) return false // paths, URLs
