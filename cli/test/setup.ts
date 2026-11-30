@@ -36,3 +36,14 @@ process.chdir(mkdtempSync(join(tmpdir(), "saw-cwd-")));
 // stdin: an open terminal or pipe there blocks forever. Spawned saws still get theirs.
 const { useStdin } = await import("../src/main");
 useStdin("");
+
+// Keep passing runs quiet: the code under test prints hints and warnings ("no command is set for
+// checks.test", plan tables, hook chatter) that bury a failure. bun's own pass/fail lines and
+// assertion diffs are written natively and are not affected. Set SAW_TEST_VERBOSE=1 to see it all,
+// for example when re-running a single failing file.
+if (!process.env.SAW_TEST_VERBOSE) {
+  const quiet = (() => true) as typeof process.stdout.write;
+  process.stdout.write = quiet;
+  process.stderr.write = quiet;
+  console.log = console.info = console.warn = console.error = () => {};
+}

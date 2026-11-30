@@ -2,6 +2,7 @@
 // without a pass stops holding the work. The Stop gate lets the agent stop, and the
 // commit or push asks the owner, naming the open findings, instead of being denied.
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { committedRepo } from "./helpers";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,17 +25,7 @@ afterEach(() => {
 const WAIVE = '[verify]\nallow_unconfigured = ["test", "lint", "typecheck", "format", "build", "docs"]\n';
 
 function repo(extra = ""): { cwd: string; config: ReturnType<typeof resolve>["config"] } {
-  const cwd = mkdtempSync(join(tmpdir(), "saw-cap-"));
-  const git = (...a: string[]) => spawnSync("git", a, { cwd, encoding: "utf8", windowsHide: true });
-  git("init", "-q", "-b", "feat/x");
-  git("config", "user.email", "t@example.com");
-  git("config", "user.name", "t");
-  // Top-level keys must come before the [verify] table; verify keys after it.
-  writeFileSync(join(cwd, "workflow.toml"), extra.startsWith("automation") ? extra + WAIVE : WAIVE + extra);
-  writeFileSync(join(cwd, ".gitignore"), ".saw/\n");
-  writeFileSync(join(cwd, "a.ts"), "export const a = 1;\n");
-  git("add", ".");
-  git("commit", "-q", "-m", "init");
+  const cwd = committedRepo("saw-cap-", { "workflow.toml": extra.startsWith("automation") ? extra + WAIVE : WAIVE + extra, ".gitignore": ".saw/\n", "a.ts": "export const a = 1;\n" }, "feat/x");
   const none = join(cwd, "none.toml");
   return { cwd, config: resolve(cwd, {}, { global: none, project: none, local: join(cwd, "workflow.toml") }).config };
 }

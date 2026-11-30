@@ -2,4 +2,3 @@
 # direct `bun test <file>` writes temp projects into the real ~/.saw/projects.json.
 [test]
 preload = ["./cli/test/setup.ts"]
-timeout = 30000
