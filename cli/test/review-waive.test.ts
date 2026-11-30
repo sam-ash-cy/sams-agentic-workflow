@@ -7,6 +7,7 @@ import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolve } from "../src/config";
+import { committedRepo } from "./helpers";
 import { guardHook } from "../src/guard";
 import { run } from "../src/main";
 import { stopReviewsFromPrompt, waiveReview, waivedReviews } from "../src/signed-review";
@@ -25,16 +26,7 @@ afterEach(() => {
 const WAIVE = '[verify]\nallow_unconfigured = ["test", "lint", "typecheck", "format", "build", "docs"]\n';
 
 function repo(): { cwd: string; config: ReturnType<typeof resolve>["config"] } {
-  const cwd = mkdtempSync(join(tmpdir(), "saw-waive-"));
-  const git = (...a: string[]) => spawnSync("git", a, { cwd, encoding: "utf8", windowsHide: true });
-  git("init", "-q", "-b", "feat/x");
-  git("config", "user.email", "t@example.com");
-  git("config", "user.name", "t");
-  writeFileSync(join(cwd, "workflow.toml"), WAIVE);
-  writeFileSync(join(cwd, ".gitignore"), ".saw/\n");
-  writeFileSync(join(cwd, "a.ts"), "export const a = 1;\n");
-  git("add", ".");
-  git("commit", "-q", "-m", "init");
+  const cwd = committedRepo("saw-waive-", { "workflow.toml": WAIVE, ".gitignore": ".saw/\n", "a.ts": "export const a = 1;\n" }, "feat/x");
   const none = join(cwd, "none.toml");
   return { cwd, config: resolve(cwd, {}, { global: none, project: none, local: join(cwd, "workflow.toml") }).config };
 }

@@ -20,8 +20,8 @@ const templates = new Map<string, string>();
  * A fresh git repo (one commit, identity and signing set locally) holding `files`.
  * The first call for a given set of files builds a template; later calls copy it.
  */
-export function committedRepo(prefix: string, files: Record<string, string>): string {
-  const key = JSON.stringify(files);
+export function committedRepo(prefix: string, files: Record<string, string>, branch?: string): string {
+  const key = JSON.stringify([files, branch]);
   let template = templates.get(key);
   if (!template) {
     template = mkdtempSync(join(tmpdir(), "saw-template-"));
@@ -29,7 +29,7 @@ export function committedRepo(prefix: string, files: Record<string, string>): st
       mkdirSync(dirname(join(template, name)), { recursive: true });
       writeFileSync(join(template, name), text);
     }
-    gitOk(template, "init", "-q");
+    gitOk(template, "init", "-q", ...(branch ? ["-b", branch] : []));
     gitOk(template, "config", "user.email", "t@example.com");
     gitOk(template, "config", "user.name", "t");
     gitOk(template, "config", "commit.gpgsign", "false");

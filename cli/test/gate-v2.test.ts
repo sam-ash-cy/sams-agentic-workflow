@@ -2,6 +2,7 @@
 // The Stop block and the guard's denial name the reviewer agents still to run, the
 // `saw task end` escape isn't offered, and `saw sync` sets Claude Code's Stop block cap.
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { committedRepo } from "./helpers";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -29,15 +30,7 @@ const git = (cwd: string, ...args: string[]): void => {
 const WAIVE = '[verify]\nallow_unconfigured = ["test", "lint", "typecheck", "format", "build", "docs"]\n';
 
 function repo(toml = WAIVE): { cwd: string; config: ReturnType<typeof resolve>["config"] } {
-  const cwd = mkdtempSync(join(tmpdir(), "saw-gate2-"));
-  git(cwd, "init", "-q", "-b", "feat/x");
-  git(cwd, "config", "user.email", "t@example.com");
-  git(cwd, "config", "user.name", "t");
-  writeFileSync(join(cwd, "workflow.toml"), toml);
-  writeFileSync(join(cwd, ".gitignore"), ".saw/\n");
-  writeFileSync(join(cwd, "a.ts"), "export const a = 1;\n");
-  git(cwd, "add", ".");
-  git(cwd, "commit", "-q", "-m", "init");
+  const cwd = committedRepo("saw-gate2-", { "workflow.toml": toml, ".gitignore": ".saw/\n", "a.ts": "export const a = 1;\n" }, "feat/x");
   const none = join(cwd, "none.toml");
   return { cwd, config: resolve(cwd, {}, { global: none, project: none, local: join(cwd, "workflow.toml") }).config };
 }

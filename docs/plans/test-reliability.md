@@ -1,6 +1,6 @@
 # Plan: fast, stable, diagnosable `cli/test`
 
-Status: step 1 done (see Results); steps 2-4 open. Branch: `test/reliability`.
+Status: sharded runner and 9 converted helpers done (see Results and Update); the rest is open. Branch: `test/reliability`.
 
 ## Problem
 
@@ -29,7 +29,7 @@ Slowest tests (s): release "dry run ... commits and tags" 5.2; "combination matr
 3. **Split the matrix test** into one test per tier/playbook so each has its own timeout and failure line.
 4. **Integration group:** tests that must spawn processes (release flow, `bootstrap.ps1`, CLI entry) go in `cli/test/integration/` with `bun run test:integration`; `bun run test` stays unit-fast. CI runs both.
 5. **Timeouts:** drop the blanket 30s. Default 10s; explicit per-test `{ timeout }` only on integration tests that earn it. Done last, once the slowest unit test is under 2s locally.
-6. **Parallelism:** bun runs files serially in one process; not changing that. Per-test temp dirs already isolate. Revisit only if the fixes miss the target.
+6. **Parallelism:** bun 1.3.11 runs files serially in one process, so `bun run test` shards the files over several `bun test` processes (`cli/test/run-sharded.ts`). Per-test temp dirs and a per-process `SAW_HOME` already isolate them.
 
 ## Diagnostics
 
@@ -78,5 +78,9 @@ Slowest tests (s): release "dry run ... commits and tags" 5.2; "combination matr
 | Default timeout | 5s (30s stopgap in PRs 98-100) | 15s, release flow test 30s |
 
 Done: shared git template fixture (verify-guard, verify-gaps), treeFingerprint 4 to 2 git spawns, output silenced unless SAW_TEST_VERBOSE=1, bunfig timeout, docs/TESTING.md.
-Open: convert the remaining ~11 hand-rolled repo() helpers, split the matrix test, cut how often the gate calls treeFingerprint (67 calls in 16 verify-guard tests), integration group, junit artifact in CI.
+Open: convert the remaining ~20 hand-rolled repo() helpers, split the matrix test, cut how often the gate calls treeFingerprint (67 calls in 16 verify-guard tests), integration group, junit artifact in CI.
 Known gaps: output is discarded, not buffered per failing test (bun exposes no per-test result in afterEach); GIT_CONFIG_GLOBAL cannot be set at runtime because bun does not pass process.env changes to children, so it must be set by the runner or CI environment.
+
+## Update: sharded runner
+
+`bun run test` now runs `cli/test/run-sharded.ts` (4 shards by default). On release/v2.0.0 (688 tests, 75 files): 94-117s serial -> 33.9s. Seven more files use `committedRepo` (review-cap, autonomy-v2, gate-v2, low-risk-verify, review-waive, security-fixes-v2, signed-review): 46s -> 28.7s of file time. `bun run test:serial` keeps the old single-process run.

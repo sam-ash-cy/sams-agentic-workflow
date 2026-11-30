@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { autoActionGuard } from "../src/branch";
 import { resolve } from "../src/config";
+import { committedRepo } from "./helpers";
 import { parseVerdict, reviewerGuard, signedVerdict, signReview } from "../src/signed-review";
 import { startTask } from "../src/task";
 
@@ -21,15 +22,7 @@ afterEach(() => {
 });
 
 function repo(): { cwd: string; config: ReturnType<typeof resolve>["config"] } {
-  const cwd = mkdtempSync(join(tmpdir(), "saw-secfix-"));
-  const git = (...a: string[]) => spawnSync("git", a, { cwd, encoding: "utf8", windowsHide: true });
-  git("init", "-q", "-b", "feat/x");
-  git("config", "user.email", "t@example.com");
-  git("config", "user.name", "t");
-  writeFileSync(join(cwd, "workflow.toml"), '[branch]\nbase = "main"\n');
-  writeFileSync(join(cwd, "a.ts"), "export const a = 1;\n");
-  git("add", ".");
-  git("commit", "-q", "-m", "init");
+  const cwd = committedRepo("saw-secfix-", { "workflow.toml": '[branch]\nbase = "main"\n', "a.ts": "export const a = 1;\n" }, "feat/x");
   const none = join(cwd, "none.toml");
   return { cwd, config: resolve(cwd, {}, { global: none, project: none, local: join(cwd, "workflow.toml") }).config };
 }

@@ -3,13 +3,14 @@
 Tests live in `cli/test` and run with bun (not npm).
 
 ```powershell
-bun run test                                   # the whole suite, quiet (about 40s locally; target under 20s, see docs/plans/test-reliability.md)
+bun run test                                   # whole suite in parallel shards (about 35s on 12 cores)
+bun run test:serial                            # one process, for debugging order or shared state
 bun test --preload ./cli/test/setup.ts cli/test/task.test.ts          # one file
 bun test --preload ./cli/test/setup.ts cli/test/task.test.ts -t "treeFingerprint"   # one test by name
 $env:SAW_TEST_VERBOSE = "1"; bun test --preload ./cli/test/setup.ts cli/test/task.test.ts   # show hints, warnings and hook chatter
 ```
 
-Always run `bun run test`, or pass `--preload ./cli/test/setup.ts`: it points `SAW_HOME` at an empty folder, runs from an empty working directory and feeds in-process hooks an empty stdin so a test never blocks on a terminal.
+`bun run test` splits the files over `SAW_TEST_SHARDS` processes (default min(4, cpus)); a passing shard prints one line, a failing shard prints its full output. `bunfig.toml` preloads `cli/test/setup.ts` for every `bun test`: it points `SAW_HOME` at an empty folder, runs from an empty working directory and feeds in-process hooks an empty stdin so a test never blocks on a terminal.
 
 ## Reading a failure
 

@@ -3,6 +3,7 @@
 // still asks. saw sync writes the matching Claude Code allow, ask and deny rules, and
 // the branch types into the global fragment (D40).
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { committedRepo } from "./helpers";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -27,14 +28,7 @@ const git = (cwd: string, ...args: string[]): void => {
 
 // verify.mode soft so the verify guard (step 7) stays out of these cases.
 function repo(branch = "feat/x", toml = '[verify]\nmode = "soft"\n[branch]\nbase = "main"\n'): { cwd: string; config: ReturnType<typeof resolve>["config"] } {
-  const cwd = mkdtempSync(join(tmpdir(), "saw-auto-"));
-  git(cwd, "init", "-q", "-b", branch);
-  git(cwd, "config", "user.email", "t@example.com");
-  git(cwd, "config", "user.name", "t");
-  writeFileSync(join(cwd, "workflow.toml"), toml);
-  writeFileSync(join(cwd, "a.ts"), "export const a = 1;\n");
-  git(cwd, "add", ".");
-  git(cwd, "commit", "-q", "-m", "init");
+  const cwd = committedRepo("saw-auto-", { "workflow.toml": toml, "a.ts": "export const a = 1;\n" }, branch);
   const none = join(cwd, "none.toml");
   return { cwd, config: resolve(cwd, {}, { global: none, project: none, local: join(cwd, "workflow.toml") }).config };
 }

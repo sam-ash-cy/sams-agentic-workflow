@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolve } from "../src/config";
+import { committedRepo } from "./helpers";
 import { guardHook } from "../src/guard";
 import { run } from "../src/main";
 import { waiveReview } from "../src/signed-review";
@@ -29,17 +30,7 @@ const git = (cwd: string, ...args: string[]): void => {
 };
 
 function repo(toml = HARD): { cwd: string; config: ReturnType<typeof resolve>["config"] } {
-  const cwd = mkdtempSync(join(tmpdir(), "saw-lowrisk-"));
-  writeFileSync(join(cwd, "workflow.toml"), toml);
-  writeFileSync(join(cwd, ".gitignore"), ".saw/\n");
-  writeFileSync(join(cwd, "a.ts"), "export const a = 1;\n");
-  writeFileSync(join(cwd, "README.md"), "# x\n");
-  git(cwd, "init", "-q", "-b", "feat/x");
-  git(cwd, "config", "user.email", "t@example.com");
-  git(cwd, "config", "user.name", "t");
-  git(cwd, "config", "commit.gpgsign", "false");
-  git(cwd, "add", "-A");
-  git(cwd, "commit", "-q", "-m", "init");
+  const cwd = committedRepo("saw-lowrisk-", { "workflow.toml": toml, ".gitignore": ".saw/\n", "a.ts": "export const a = 1;\n", "README.md": "# x\n" }, "feat/x");
   const none = join(cwd, "none.toml");
   return { cwd, config: resolve(cwd, {}, { global: none, project: none, local: join(cwd, "workflow.toml") }).config };
 }
