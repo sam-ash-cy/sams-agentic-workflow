@@ -30,6 +30,8 @@ function allTestFiles(): string[] {
 const args = process.argv.slice(2);
 const named = args.filter((a) => /.test.[cm]?[jt]sx?$/.test(a));
 const passThrough = args.filter((a) => !named.includes(a));
+// bunfig.toml cannot set the test timeout in bun 1.3.11, so it is passed here: 15s, not the 5s default.
+const timeoutFlag = passThrough.some((a) => a === "--timeout" || a.startsWith("--timeout=")) ? [] : ["--timeout", "15000"];
 const files = named.length ? named : allTestFiles();
 const wanted = Number(process.env.SAW_TEST_SHARDS) || Math.min(4, Math.max(1, cpus().length));
 const shardCount = Math.max(1, Math.min(wanted, files.length));
@@ -55,7 +57,7 @@ const verbose = process.env.SAW_TEST_VERBOSE === "1";
 
 async function runShard(i: number, list: string[]): Promise<{ i: number; code: number; text: string; secs: number }> {
   const t = performance.now();
-  const proc = Bun.spawn([process.execPath, "test", ...passThrough, ...list.map((f) => (f.startsWith("./") ? f : `./${f}`))], { cwd: root, env: process.env, stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawn([process.execPath, "test", ...timeoutFlag, ...passThrough, ...list.map((f) => (f.startsWith("./") ? f : `./${f}`))], { cwd: root, env: process.env, stdout: "pipe", stderr: "pipe" });
   const timer = setTimeout(() => proc.kill(), 10 * 60_000);
   const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
   const code = await proc.exited;

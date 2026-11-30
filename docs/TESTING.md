@@ -16,7 +16,7 @@ $env:SAW_TEST_VERBOSE = "1"; bun test --preload ./cli/test/setup.ts cli/test/tas
 
 - Passing runs are quiet; `setup.ts` silences `console.*` and `process.stdout/stderr` writes. Set `SAW_TEST_VERBOSE=1` to see them again. bun's own pass/fail lines and assertion diffs are unaffected.
 - For git, use `gitOk(cwd, ...args)` from `cli/test/helpers.ts`: on failure it throws with the command, cwd, exit code, stdout and stderr.
-- A timeout names the test. The default is 15s (`bunfig.toml`); a test that really needs longer sets its own, for example `test("...", () => {...}, 30_000)`. Do not raise the default.
+- A timeout names the test. The default is 15s (passed by `run-sharded.ts` and `test:serial`; bun 1.3.11 ignores `timeout` in bunfig.toml, so a bare `bun test` gets 5s); a test that really needs longer sets its own, for example `test("...", () => {...}, 30_000)`. Do not raise the default.
 
 ## Writing fast tests
 

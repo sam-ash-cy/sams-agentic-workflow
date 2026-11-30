@@ -2,5 +2,3 @@
 # direct `bun test <file>` writes temp projects into the real ~/.saw/projects.json.
 [test]
 preload = ["./cli/test/setup.ts"]
-# A real hang fails in 15s with the test name; no blanket 30s. A slow test sets its own timeout.
-timeout = 15000

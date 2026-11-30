@@ -7,7 +7,9 @@ import { dirname, join } from "node:path";
 
 /** Run git in `cwd`; on failure throw with the command, cwd, exit code, stdout and stderr. */
 export function gitOk(cwd: string, ...args: string[]): string {
-  const r = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+  let r = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+  // A spawn killed without an exit code (seen on loaded Windows runners) is retried once.
+  if (r.exitCode === null) r = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
   if (r.exitCode !== 0) {
     throw new Error(`git ${args.join(" ")} failed in ${cwd} (exit ${r.exitCode})\nstdout: ${r.stdout}\nstderr: ${r.stderr}`);
   }
