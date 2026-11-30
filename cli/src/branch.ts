@@ -51,7 +51,10 @@ const ghRun: Gh = (args, cwd) => {
 // a local main, else master, else "main". Only a safe ref name is ever returned.
 export function detectBase(cwd: string, run: Git = git, gh: Gh = ghRun): string {
   const safe = (s: string | undefined): string | undefined => (s && SAFE_REF.test(s) ? s : undefined);
-  const fromGh = gh(["repo", "view", "--json", "defaultBranchRef"], cwd);
+  // gh can only name a default branch for a repo with a remote. Without one, skip it:
+  // a gh start (and its own git calls) is the slowest step here, worst on Windows.
+  const remotes = run(["remote"], cwd);
+  const fromGh = remotes.ok && remotes.out ? gh(["repo", "view", "--json", "defaultBranchRef"], cwd) : { ok: false, out: "" };
   if (fromGh.ok) {
     try {
       const name = safe((JSON.parse(fromGh.out) as { defaultBranchRef?: { name?: string } }).defaultBranchRef?.name);
