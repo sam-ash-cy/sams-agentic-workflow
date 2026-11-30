@@ -58,7 +58,8 @@ import { patchToml, readToml, stringifyToml } from "./toml";
 import { applyProfile, parseProfiles } from "./profiles";
 import { aboutHook, aboutPaths, createAbout, type AboutScope } from "./about-me";
 import { catalog, changedFiles, figmaFallback, findSkills, installedNames, installSteps, isInstalled, missingSkillPlugins, offer, readState as readRecommendState, recommendHook, writeState } from "./recommend";
-import { ORG_USAGE, orgCommand } from "./org/commands";
+import { forwardOrg, isOrgCommand, ORG_USAGE } from "./org-gate";
+import { API_USAGE, coreApi } from "./core-api";
 
 // org.enabled: the work item a new task opens (plan 01), on org.default_process with the
 // solo role, for org.default_team when one is set.
@@ -76,6 +77,7 @@ const USAGE = `usage: saw <command>
   config unset <key> [--scope ...]
   explain <key>                      the value in every layer, which one won, and why one was ignored
 ${ORG_USAGE}
+${API_USAGE}
   profile list | show <name> | apply <name> [--dry-run]   merge a recommended profile (docs/COMMANDS.md) into the layers it names
   projects list | add <path> [--setup] | remove <path>   the projects saw knows about (~/.saw/projects.json); add scans the folder; remove only forgets it
   doctor [--hooks] [--no-plugin]    check settings, environment and the Claude Code plugin install (--hooks: time each plugin hook once, in ms)
@@ -378,8 +380,24 @@ export function run(argv: string[], cwdArg?: string): number {
     for (const w of resolved.warnings.filter((w) => w.includes(sub))) console.log(`  note: ${w}`);
     return 0;
   }
-  if (command === "role" || command === "team" || command === "process" || (command === "org" && sub === "lint")) {
-    return orgCommand(command, sub, key, cwd, resolved.config);
+  if (command === "org" && (sub === "enable" || sub === "disable")) {
+    // Only the flag: org.default_process and the rest keep their values for next time.
+    const path = layerPaths(cwd)[args.scope];
+    if (!path) return fail(`--scope must be global, project or local`);
+    const written = writeSetting(path, args.scope, "org.enabled", sub === "enable");
+    if (!written.ok) return fail(written.problem!);
+    if (written.warning) console.error(`warning: ${written.warning}`);
+    console.log(`org module ${sub}d in ${path}`);
+    return 0;
+  }
+  // The org lives in packages/org (ADR 0005): core never imports it, only runs it.
+  if (isOrgCommand(command, sub)) return forwardOrg(args.positional, cwd, resolved.config);
+  if (command === "api") {
+    if (!args.flags.has("--json")) return fail(`usage:\n${API_USAGE}`);
+    const r = coreApi(sub, cwd, resolved.config, readStdin);
+    if (r.error) return fail(r.error);
+    console.log(JSON.stringify(r.out));
+    return r.code;
   }
   if (command === "profile") {
     const profiles = parseProfiles(readFileSync(join(PLUGIN_ROOT, "docs", "COMMANDS.md"), "utf8"));

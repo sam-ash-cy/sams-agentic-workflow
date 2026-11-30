@@ -4,8 +4,8 @@
 // runs and the guard is v1's.
 
 import { isAbsolute, relative, resolve as resolvePath } from "node:path";
-import type { Table } from "../defaults";
-import { writeShaped } from "../routing-guard";
+import type { Table } from "../../../cli/src/core-api";
+import { writeShaped } from "../../../cli/src/core-api";
 import { LEVELS } from "./role";
 import { ANY_ROLE, loadOrg, type RoleChain } from "./scope";
 

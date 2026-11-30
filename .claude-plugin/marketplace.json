@@ -23,6 +23,12 @@
       ]
     },
     {
+      "name": "saw-org",
+      "source": "./plugins/saw-org",
+      "version": "2.0.0-beta.1",
+      "description": "saw's opt-in org module: roles, teams and processes for a team of agents. Off until saw org enable; released with saw."
+    },
+    {
       "name": "mattpocock-skills",
       "source": {
         "source": "url",
