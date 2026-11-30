@@ -87,6 +87,16 @@ Defaults are what a fresh `saw init` gives you. "Key" is the setting that contro
 | Automation | Autopilot chains: `needs:` dependencies stack on the previous item's branch; `auto_approve_tiers` runs trivial/standard `[proposed]` items | off (`[]`) | `autopilot.auto_approve_tiers` | autopilot |
 | | Planner: `saw plan "<goal>"` writes ADR drafts, a roadmap and validated `[proposed]` queue items | manual | `[plan]` | `claude` CLI |
 
+## Project lifecycle (plan 14 WP12)
+
+| Feature | Default | Command | Notes |
+|---|---|---|---|
+| Start a project: init if needed, the architecture interview (one question at a time, each with a recommendation), ADRs with a `stack:` block, a UI direction, a roadmap of ~1-hour features | manual | `saw start` | Ends at one owner approval |
+| Roadmap check and owner-only signed approval | manual | `saw roadmap check`, `saw roadmap approve` | A content change needs approving again |
+| Spec per feature: the done contract in `docs/features/<slug>.md` (acceptance criteria, files in scope, tests, docs, ADR needed?, risk flags) | on with `saw next` | `saw next`, `saw next --ticket <ref>` | Auth, payments and data risks raise the tier to critical |
+| Continue a project: the next approved item becomes a spec and a feature task; a Verified end marks it done | manual | `saw next` | Units and handoffs come with plan 14 WP3 |
+| Existing repos: `saw init` records the detected stack as an ADR and fills AGENTS.md's commands; the interview skips what was detected | on | `saw init`, `saw start` | |
+
 ## Automation baseline (2.0.0-beta.1)
 
 `automation = "auto"` (the default) turns these on together; `assisted` keeps v1's soft defaults and `manual` turns the automation off. A committed `workflow.toml` can still only tighten guardrails. Details per key: [COMMANDS.md](COMMANDS.md#automation-baseline-keys-200-beta1).

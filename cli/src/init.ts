@@ -5,6 +5,7 @@ import { appendFileSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdir
 import { spawnSync } from "node:child_process";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { readIfExists } from "./fs";
+import { detectStack, fillAgentsCommands, hasCode, nextAdrNumber, readStackFacts, stackAdr, type StackFacts } from "./start";
 
 // saw init --workspace: the git repos directly under dir that have no workflow.toml yet.
 // Only a .git directory counts: a .git file is a worktree or submodule, which belongs to
@@ -250,6 +251,10 @@ export interface ProjectSetup {
   guessed?: { type: string; from: string };
   // --type was given but workflow.toml already existed, so it was not applied.
   typeIgnored: boolean;
+  // 12.6: the repo already had code, so the interview is skipped. What was detected, the
+  // stack ADR written for it (none when an ADR already records a stack) and the AGENTS.md
+  // command lines filled in.
+  existing?: { facts: StackFacts; adr?: string; agents: string[] };
 }
 
 // Everything `saw init` does to a folder, without printing: the templates, then, for a new
@@ -274,5 +279,27 @@ export function initProject(target: string, opts: { dryRun?: boolean; force?: bo
     writeFileSync(path, readFileSync(path, "utf8").replace(/^type = "\w+"/m, `type = "${chosen}"`));
     recordInstalled(target, "workflow.toml", readFileSync(path, "utf8"));
   }
-  return { report, audit, guessed, typeIgnored };
+  const existing = fresh && hasCode(target) ? adoptExisting(target, chosen, report, !!opts.dryRun) : undefined;
+  return { report, audit, guessed, typeIgnored, existing };
+}
+
+// 12.6: a repo with code skips the interview's detectable questions. Its stack becomes an
+// ADR (plan 12 reads the stack: block) and AGENTS.md gets the commands package.json names.
+function adoptExisting(target: string, type: string | undefined, report: InitReport, dryRun: boolean): ProjectSetup["existing"] {
+  const { facts, from } = detectStack(target, type);
+  const out: NonNullable<ProjectSetup["existing"]> = { facts, agents: [] };
+  if (Object.keys(facts).length && !Object.keys(readStackFacts(target)).length) {
+    const n = nextAdrNumber(target);
+    out.adr = `docs/decisions/${n}-stack.md`;
+    report.changed.push(`${out.adr} (stack detected from the code)`);
+    if (!dryRun) {
+      mkdirSync(join(target, "docs", "decisions"), { recursive: true });
+      writeFileSync(join(target, out.adr), stackAdr(n, facts, from, new Date().toISOString().slice(0, 10)));
+    }
+  }
+  if (!dryRun && report.installed.includes("AGENTS.md")) {
+    out.agents = fillAgentsCommands(target, facts.package_manager);
+    if (out.agents.length) report.changed.push(`AGENTS.md (commands: ${out.agents.join(", ")})`);
+  }
+  return out;
 }

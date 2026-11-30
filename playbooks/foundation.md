@@ -1,7 +1,7 @@
 # Playbook: foundation (stage 0)
-**Enter when:** a new project, or one without workflow.toml / docs/.
-**Gates:** grilling on goals, users, constraints, stack before any code. Discover decisions; don't invent them.
-**Outputs:** `saw init`; `docs/decisions/0001-*.md` for each settled choice; a short AGENTS.md (commands + non-obvious rules only, written by hand, never generated); a roadmap of stages in `docs/plans/roadmap.md`.
-**Done when:** the owner approves the roadmap and the first stage's plan.
+**Enter when:** a new project, or one without workflow.toml / docs/. Start it with `saw start`: it runs `saw init` if needed, prints the interview and opens this task.
+**Gates:** the architecture interview `saw start` prints: ONE question at a time, each with your recommendation and why, then wait. On a repo with code, `saw init` already recorded what the files say (`docs/decisions/NNNN-stack.md`, AGENTS.md commands); ask only the rest. Discover decisions; don't invent them.
+**Outputs:** an ADR in `docs/decisions/` for each settled choice, the stack in a front matter `stack:` block (plan 12's CI reads it); a UI: the design playbook's direction and tokens; AGENTS.md rules an agent can't infer (by hand); `docs/plans/roadmap.md` as `- [todo] <slug>: <what>` items with `tier:`, `needs:` and `accept:` lines, each about one hour of work (tier trivial or standard; split anything bigger). `saw roadmap check` passes.
+**Done when:** the owner approves the roadmap once, with `saw roadmap approve` in their own terminal. Then `saw next` builds it feature by feature.
 **Docs (when `features.docs_step` is on):** before the PR, update the docs with `engineering:documentation`, sorted into the Diátaxis split: `docs/tutorials/`, `docs/how-to/`, `docs/reference/`, `docs/explanation/`. Use `mattpocock-skills:writing-for-agents` for `AGENTS.md`, `CLAUDE.md` and skill files.
 **Launch video (optional, when `features.brag` is on):** after the PR merges, offer a short launch video with the `brag` skill. Credit the music (CC BY 4.0, Sascha Ende) wherever it is published.

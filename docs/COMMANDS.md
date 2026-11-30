@@ -26,6 +26,30 @@ saw init --upgrade --dry-run
 saw doctor --hooks
 ```
 
+## Project lifecycle
+
+Start a project once, then continue it one feature at a time (plan 14 WP12).
+
+| Command | What it does |
+|---|---|
+| `saw start [--dry-run] [--branch <b>]` | Runs `saw init` when there's no `workflow.toml`, writes a skeleton `docs/plans/roadmap.md`, prints the architecture interview (goal, users, type, language, framework, data, auth, UI, tests, deploy, constraints, each with a recommendation; on a repo with code, only what the files don't say) and opens a complex foundation task (default branch `feat/foundation`) whose acceptance criteria are the ADRs, a passing roadmap check and the owner's approval. |
+| `saw roadmap [status]` | The roadmap's items, their status (`todo`, `doing`, `done`, `dropped`), whether it is approved, and the next item. |
+| `saw roadmap check` | Problems that block approval (no accept line, unknown status, tier or `needs:` slug, a dependency cycle, a bad slug) and size warnings (tier complex or critical, or more than 5 accept lines: likely more than an hour). Exits 1 on a problem. |
+| `saw roadmap approve` | Owner only, in your own terminal outside Claude Code (same check as `saw task waive`). Signs the items' content with the machine's review key in `.saw/roadmap-approval.json`. Moving an item through its statuses keeps the approval; changing an item's text, tier, needs, accept or adr lines needs approving again. |
+| `saw next [--dry-run] [--branch <b>]` | Takes the item in progress, or the first `todo` item whose `needs:` are done or dropped, writes its spec `docs/features/<slug>.md` (kept if it exists), marks it `doing` and opens a feature task (branch `feat/<slug>`) with its acceptance criteria. Refuses while another task is open or the roadmap isn't approved. |
+| `saw next --ticket <ref> [--title "<t>"] [--tier <t>] [--accept "<c>"]...` | The same from a ticket, with no roadmap needed: the slug comes from the title or the ticket reference. |
+
+The spec is the done contract: acceptance criteria, files in scope, tests, docs to update, ADR needed?, risk flags. Risk flags come from the feature's words and the stack; auth, payments and data (migration, schema) raise the task to critical. An edited spec's acceptance criteria win over the roadmap's. A Verified `saw task end` marks the item `done` and the spec `status: shipped`. Each feature runs as one unit in the session: `unitPlan` in `cli/src/roadmap.ts` is the hook point for the unit dispatcher and handoffs (plan 14 WP3).
+
+`saw init` on a repo that already has code (a manifest, or source files in the top two levels) detects the stack (type, language, package manager, framework, tests, UI, data, auth, deploy), records it in `docs/decisions/NNNN-stack.md` with a front matter `stack:` block unless an ADR already has one, and fills AGENTS.md's blank command lines from `package.json` scripts.
+
+```bash
+saw start
+saw roadmap check
+saw roadmap approve   # you, in your own terminal
+saw next
+```
+
 ## Configuration commands
 
 | Command | What it does |
