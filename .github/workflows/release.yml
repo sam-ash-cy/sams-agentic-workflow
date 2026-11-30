@@ -28,7 +28,7 @@ jobs:
         shell: bash
         env:
           TAG: ${{ github.ref_name }}
-      - run: bun cli/src/main.ts doctor
+      - run: bun cli/src/main.ts doctor --set features.trail=false
       - run: bun cli/src/main.ts deps verify
       - run: bun cli/src/main.ts sanitize
       # Mods are checked once the repo has them.
