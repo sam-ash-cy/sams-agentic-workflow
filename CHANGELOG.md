@@ -2,6 +2,41 @@
 
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org); entries are generated from Conventional Commits by `saw release`.
 
+## [2.0.0-beta.2] - 2026-11-30
+
+### Features
+
+- org kernel (plan 01): role, team and process files, the business config layer between global and project, `saw org lint`, and `SAW_ROLE` identity in the guard (role grants only tighten; an unknown role fails closed). New commands: `saw role list|show|new`, `saw team list|show`, `saw process show`. `org.enabled` is off by default; tasks record process, role and team ([#93](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/93))
+- review loop: the Stop gate doesn't ask to rerun reviewers already running; `verify.max_review_rounds` defaults to 2 under `auto`; `saw task waive <review> --reason` is an owner-only, signed override ([#93](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/93))
+- low-risk lane: a docs-only diff (`verify.low_risk.paths`, minus `verify.low_risk.exclude`, sensitive and critical paths) owes `verify.low_risk.run` instead of its tier's checks; `saw task waive` accepts any check and counts toward Verified ([#95](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/95))
+- `saw doctor --fix` forgets registered projects whose folder is gone; plain `saw doctor` counts them
+
+### Fixes
+
+- `bin/saw` and `bin/saw.cmd` are committed executable, so `saw` runs from PATH; CI fails if they lose the exec bit
+- tests always run with a temporary `SAW_HOME` (root `bunfig.toml` preload), so a plain `bun test` no longer writes to the real projects registry
+- manifests say 2.0.0-beta.2 (they still said beta.1 after the org kernel merged)
+
+### Docs
+
+- one install route in the README: clone, `bin/` on PATH, bootstrap, then `/workflow-setup`; prerequisites listed (bun, git, claude, gh 2.94+, gitleaks, Trail optional)
+- [upgrade guide from 1.x to 2.0](docs/how-to/upgrade-v2.md)
+- plan 13: every step learns from its failures ([#94](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/94))
+
+## [2.0.0-beta.1] - 2026-11-29
+
+### Features
+
+- automation baseline (plan 00): `automation = auto | assisted | manual`, with `auto` the default. Tasks open from the prompt, reviews are signed by reviewer subagents at SubagentStop, branch names follow `<type>/<description>`, commit and push to feature branches without asking (never the base, never force), `.gitignore` hygiene, a PreCompact hook that keeps the task state, `saw migrate` for merged and deprecated settings, and a doctor warning when the installed plugin snapshot is stale. `assisted` keeps v1 behaviour; a committed `workflow.toml` can only tighten guardrails ([#92](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/92))
+
+### Fixes
+
+- `saw run` finds Git for Windows' `sh` when PATH has none, instead of falling back to cmd ([#92](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/92))
+
+### Docs
+
+- 2.0.0 org-kernel architecture, ADR 0001 and plans 01-11 ([#90](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/90)); automation-first audit, plan 00, plan 12 and ADR 0002 ([#91](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/91))
+
 ## [1.0.4] - 2026-11-11
 
 ### Features
@@ -27,6 +62,9 @@ All notable changes to this project. Versions follow [Semantic Versioning](https
 
 ### Features
 
+- project lifecycle (plan 14 WP12.2-12.6): `saw start` runs init if needed and prints the architecture interview, one question at a time with a recommendation each, then opens the foundation task; `saw roadmap check | approve` validates `docs/plans/roadmap.md` (features of about one hour) and records the owner's one approval, signed and owner-only; `saw next` (or `saw next --ticket <ref>`) writes the feature's spec, the done contract in `docs/features/<slug>.md`, and opens its task; a Verified `saw task end` marks the item done and the spec shipped
+- `saw init` on a repo with code detects the stack, records it as an ADR with a `stack:` block (plan 12's input) and fills AGENTS.md's blank command lines; `saw start` then asks only what the code doesn't say
+- org module split out of core (ADR 0005): roles, teams and processes move to `packages/org/` with their own plugin `saw-org`, released with saw. Opt in with `saw org enable` (off by default; `/workflow-setup` asks "Run a team of agents?"). With it off, core loads no org code; `saw role|team|process|org lint` say the module is off. Core talks to the org only as a separate process, and `saw api task|checks|review|guard|handoff --json` is the stable interface the org calls. A test fails if core imports the org
 - settings dashboard: `saw dashboard --serve` lists your projects (`saw projects`, `~/.saw/projects.json`) and edits every setting at the global, shared-project and only-me layers, switches mods on or off, and shows each project's statistics. Reached through a one-use launch address and a session cookie; writes also need the dashboard's origin and csrf key, and `saw guard` denies an agent talking to its API
 - `dashboard-pane` mod: `/dashboard-pane` opens the dashboard in a pane beside the chat (native view of the dashboard's JSON API; settings, mods and projects, writes included). It starts its own server on a free port (`saw dashboard --serve --port 0`, now allowed), trades the launch code at `GET /pane-session?k=<code>`, and stops the server when the pane closes. The browser dashboard is unchanged
 - `dashboard-pane`: card layout with On/Off switches, a settings filter, group buttons, and project and mod cards with their status; a toast names the setting once the server reads the change back, and a mismatch is warned about in the pane

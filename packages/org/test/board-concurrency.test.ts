@@ -5,8 +5,8 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULTS } from "../src/defaults";
-import { addItem, getItem } from "../src/org/board";
+import { DEFAULTS } from "../../../cli/src/defaults";
+import { addItem, getItem } from "../src/board";
 
 const MAIN = join(import.meta.dir, "..", "src", "main.ts");
 const N = 4;

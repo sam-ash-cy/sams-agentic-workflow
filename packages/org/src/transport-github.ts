@@ -7,8 +7,8 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Table } from "../defaults";
-import { redactText } from "../sanitize";
+import type { Table } from "../../../cli/src/defaults";
+import { redactText } from "../../../cli/src/sanitize";
 import { writeJsonAtomic } from "./board";
 import { publishDecision, publishLevel } from "./transport-git";
 import { acceptRemoteMessage } from "./records";

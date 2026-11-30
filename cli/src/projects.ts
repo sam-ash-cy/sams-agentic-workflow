@@ -84,6 +84,29 @@ export function removeProject(path: string, home = sawHome()): boolean {
   return true;
 }
 
+// Entries whose folder is gone (deleted repos, old temp dirs). saw doctor --fix drops them.
+// Only "does not exist" counts: an unmounted drive or unreadable path (EACCES, EIO...) is
+// kept, so a project on an unplugged volume is not forgotten.
+const gone = (p: Project): boolean => {
+  try {
+    return !statSync(p.path).isDirectory();
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    return code === "ENOENT" || code === "ENOTDIR";
+  }
+};
+
+export const deadProjects = (home = sawHome()): Project[] => listProjects(home).filter(gone);
+
+export function pruneProjects(home = sawHome()): Project[] {
+  const dead = deadProjects(home);
+  if (!dead.length) return dead;
+  const deadPaths = new Set(dead.map((p) => p.path));
+  // Re-read just before writing so a project another saw registered meanwhile is kept.
+  save(listProjects(home).filter((p) => !deadPaths.has(p.path)), home);
+  return dead;
+}
+
 // The scan behind "add a project": is the folder there, is it a saw project, do its settings load.
 export function inspectProject(path: string): Inspection {
   const out: Inspection = { state: "ready", git: false, problems: [], warnings: [] };

@@ -1,10 +1,12 @@
 import { expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyBranch, branchSettings, markWorktreeTask, planBranch, type Git } from "../src/branch";
 import { resolve } from "../src/config";
 import { baseBranchGuard } from "../src/guard";
+import { run } from "../src/main";
 import { startTask, taskSteps } from "../src/task";
 
 const tmp = (p: string): string => mkdtempSync(join(tmpdir(), p));
@@ -91,4 +93,14 @@ test("a branch.base that is a git option is refused before git runs", () => {
   expect(r.ok).toBe(false);
   expect(r.message).toContain("not a branch name");
   expect(calls).toEqual([]);
+});
+
+test("saw task start --branch renames a tool-named branch (the value isn't dropped)", () => {
+  const dir = tmp("saw-br-cli-");
+  const g = (...a: string[]): string => spawnSync("git", a, { cwd: dir, encoding: "utf8" }).stdout.trim();
+  g("init", "-q", "-b", "claude/x-1e81");
+  g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init");
+  writeFileSync(join(dir, "workflow.toml"), "[features]\nbranch_guard = true\nworktrees = false\n");
+  expect(run(["task", "start", "--tier", "standard", "--branch", "feat/y"], dir)).toBe(0);
+  expect(g("branch", "--show-current")).toBe("feat/y");
 });

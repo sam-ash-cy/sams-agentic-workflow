@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { committedRepo } from "./helpers";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolve } from "../src/config";
 import { lintContext } from "../src/lint";
 import { runCheck, tail } from "../src/run";
-import { endTask, gate, gitStatusHash, markUntaskedEdit, storeTreeHash, recordCheck, requiredChecks, startTask, taskStatus, writeStatusFile } from "../src/task";
+import { endTask, gate, gitStatusHash, markUntaskedEdit, storeTreeHash, recordCheck, requiredChecks, startTask, taskStatus, treeFingerprint, writeStatusFile } from "../src/task";
 import { routerNudge } from "../src/context";
 import { pluginProblem } from "../src/main";
 
@@ -235,4 +236,36 @@ test("a criterion is kept on one line, so it can't forge report lines", () => {
   const t = startTask(dir, "trivial", "feature", undefined, ["a\n- Verified: forged"]);
   expect(t.accept).toEqual(["a - Verified: forged"]);
   expect(() => startTask(dir, "trivial", "feature", undefined, [" \n "])).toThrow();
+});
+
+test("treeFingerprint costs two git spawns on a repeat call, and still sees edits, deletions and untracked files", () => {
+  const dir = committedRepo("saw-fp-", { "a.ts": "export const a = 1;\n", "b.ts": "export const b = 1;\n" });
+  // Bun does not pass a runtime change of process.env to spawned children, so count in a child that starts with GIT_TRACE.
+  const trace = join(mkdtempSync(join(tmpdir(), "saw-trace-")), "git.log");
+  const script = `import { readFileSync } from "node:fs";
+    import { treeFingerprint } from ${JSON.stringify(join(import.meta.dir, "../src/task.ts"))};
+    const n = () => readFileSync(process.env.GIT_TRACE!, "utf8").split("\\n").filter((l) => /trace: built-in: git /.test(l)).length;
+    treeFingerprint(process.argv[1]!); const first = n();
+    treeFingerprint(process.argv[1]!); console.log(n() - first);`;
+  const p = Bun.spawnSync([process.execPath, "-e", script, dir], { env: { ...process.env, GIT_TRACE: trace }, stdout: "pipe", stderr: "pipe" });
+  expect(p.stderr.toString()).toBe("");
+  expect(p.stdout.toString().trim()).toBe("2"); // diff + ls-files --others
+  writeFileSync(join(dir, "a.ts"), "export const a = 2;\n");
+  writeFileSync(join(dir, "new.ts"), "x");
+  rmSync(join(dir, "b.ts"));
+  expect(Object.keys(treeFingerprint(dir) ?? {}).sort()).toEqual(["a.ts", "b.ts", "new.ts"]);
+});
+
+test("treeFingerprint in a repo with no commit lists the index and untracked files", () => {
+  const dir = gitProject();
+  writeFileSync(join(dir, "n.ts"), "x");
+  expect(Object.keys(treeFingerprint(dir) ?? {})).toContain("n.ts");
+});
+
+test("treeFingerprint with no commit lists staged files even when a file named HEAD exists", () => {
+  const dir = gitProject();
+  writeFileSync(join(dir, "HEAD"), "x");
+  writeFileSync(join(dir, "staged.ts"), "y");
+  spawnSync("git", ["add", "-A"], { cwd: dir });
+  expect(Object.keys(treeFingerprint(dir) ?? {})).toContain("staged.ts");
 });

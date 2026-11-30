@@ -2,7 +2,7 @@
 // the local thread store, the git merge and the github pull. Anything that doesn't match
 // is dropped, never repaired, so a peer or a commenter can't slip in a half-formed message.
 
-import { secretLabels } from "../sanitize";
+import { secretLabels } from "../../../cli/src/sanitize";
 
 export const TYPES = ["request", "reply", "handoff", "decision", "review", "escalation", "status"] as const;
 export type MessageType = (typeof TYPES)[number];

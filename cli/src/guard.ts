@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { isAbsolute, relative, resolve as resolvePath, sep } from "node:path";
 import { autoActionGuard, branchNameGuard, branchSettings, currentBranch, onBase, worktreeTask } from "./branch";
 import type { Table } from "./defaults";
-import { currentTask } from "./task";
+import { currentTask, withGitMemo } from "./task";
 import { guardAgent, implementerEdit } from "./model-guard";
 import { testsFirstEdit } from "./tests-first";
 import { routingBash, routingEdit } from "./routing-guard";
@@ -14,7 +14,7 @@ import { trailGuard } from "./trail";
 import { isWaiveCommand, reviewerGuard } from "./signed-review";
 import { verifyBlock } from "./verify-guard";
 import { REVIEW_KEY } from "./review-session";
-import { identity } from "./org/identity";
+import { identity } from "./org-gate";
 
 type Decision = "deny" | "ask";
 type Verdict = { decision: Decision; reason: string } | undefined;
@@ -286,7 +286,7 @@ export function unreadableSettingsGuard(input: { tool_name?: string; tool_input?
   return { systemMessage: `saw guard: ${problem}`, hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: `saw guard: ${problem}; approve this call, or fix the file first` } };
 }
 
-export function guardHook(layerConfig: Table, input: { tool_name?: string; session_id?: string; agent_id?: unknown; agent_type?: unknown; tool_input?: { command?: unknown; file_path?: unknown; notebook_path?: unknown; subagent_type?: unknown; model?: unknown } }, cwd = process.cwd(), env: Record<string, string | undefined> = process.env, home?: string): Record<string, unknown> | undefined {
+function guardHookOnce(layerConfig: Table, input: { tool_name?: string; session_id?: string; agent_id?: unknown; agent_type?: unknown; tool_input?: { command?: unknown; file_path?: unknown; notebook_path?: unknown; subagent_type?: unknown; model?: unknown } }, cwd = process.cwd(), env: Record<string, string | undefined> = process.env, home?: string): Record<string, unknown> | undefined {
   const t = input.tool_input;
   if (reviewKeyAccess(t, input.tool_name)) {
     return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "saw guard: ~/.saw/review-key signs saw's review records; no tool may read, list or change it" } };
@@ -328,6 +328,9 @@ export function guardHook(layerConfig: Table, input: { tool_name?: string; sessi
   }
   return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: g2.decision, permissionDecisionReason: `saw guard: ${g2.reason}` } };
 }
+
+// One decision, one set of git answers (withGitMemo): the guard runs on every tool call.
+export const guardHook = (...a: Parameters<typeof guardHookOnce>): ReturnType<typeof guardHookOnce> => withGitMemo(() => guardHookOnce(...a));
 
 // Also inside a quoted `bash -c "git commit ..."`.
 const COMMIT = /(?:^|[;&|\n("'`]\s*)git\s+(?:(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?)\s+)*commit\b/;

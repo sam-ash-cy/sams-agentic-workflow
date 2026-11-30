@@ -6,11 +6,11 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULTS, type Table } from "../../../cli/src/defaults";
-import { addItem, getItem, moveItem } from "../../../cli/src/org/board";
-import { sendMessage } from "../../../cli/src/org/bus";
+import { addItem, getItem, moveItem } from "../src/board";
+import { sendMessage } from "../src/bus";
 import { readLedger } from "../src/budget";
 import { buildAssignment, renderAssignment } from "../src/assignment";
-import { runnerAllowed } from "../src/cli";
+import { runnerAllowed } from "../src/dispatch";
 import { lockedTick, readDispatch, resume, stop, tick } from "../src/org";
 import { fakeRunner, type Runner } from "../src/runner";
 

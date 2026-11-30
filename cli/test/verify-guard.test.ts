@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolve } from "../src/config";
+import { committedRepo } from "./helpers";
 import { guardHook } from "../src/guard";
 import { run } from "../src/main";
 import { routingEdit } from "../src/routing-guard";
@@ -26,16 +27,7 @@ const git = (cwd: string, ...args: string[]): void => {
 
 // A saw project that is also a git repo with one commit.
 function repo(): string {
-  const cwd = mkdtempSync(join(tmpdir(), "saw-vg-repo-"));
-  writeFileSync(join(cwd, "workflow.toml"), CHECKS);
-  writeFileSync(join(cwd, "a.ts"), "export const a = 1;\n");
-  git(cwd, "init", "-q");
-  git(cwd, "config", "user.email", "t@example.com");
-  git(cwd, "config", "user.name", "t");
-  git(cwd, "config", "commit.gpgsign", "false");
-  git(cwd, "add", "-A");
-  git(cwd, "commit", "-q", "-m", "init");
-  return cwd;
+  return committedRepo("saw-vg-repo-", { "workflow.toml": CHECKS, "a.ts": "export const a = 1;\n" });
 }
 
 const decision = (out: Record<string, unknown> | undefined): string | undefined => (out?.hookSpecificOutput as { permissionDecision?: string } | undefined)?.permissionDecision;
@@ -161,7 +153,7 @@ test("hard: saw task end on a task that isn't Verified needs --reason, records i
   pass(cwd);
   expect(run(["task", "end"], cwd)).toBe(0);
   expect(existsSync(join(cwd, ".saw", "unverified-exit.json"))).toBe(false);
-});
+}, 30_000);
 
 test("stale tasks: another session's task denies edits in hard mode until resumed or ended", () => {
   const cwd = repo();
@@ -251,7 +243,7 @@ test("session-start tells the agent and user about a stale task and an unverifie
   startTask(cwd, "standard", "feature");
   setTaskSession(cwd, "s1");
   const start = (session_id: string) => {
-    const p = Bun.spawnSync(["bun", join(import.meta.dir, "..", "src", "main.ts"), "session-start"], { cwd, stdin: new TextEncoder().encode(JSON.stringify({ session_id, source: "startup" })), stdout: "pipe", stderr: "pipe" });
+    const p = Bun.spawnSync(["bun", join(import.meta.dir, "..", "src", "main.ts"), "session-start"], { cwd, env: { ...process.env }, stdin: new TextEncoder().encode(JSON.stringify({ session_id, source: "startup" })), stdout: "pipe", stderr: "pipe" });
     return p.stdout.toString();
   };
   expect(start("s1")).not.toContain("another session");

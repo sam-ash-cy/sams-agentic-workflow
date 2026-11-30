@@ -8,6 +8,7 @@ import type { Table } from "./defaults";
 import { readEvents, type WorkflowEvent } from "./events";
 import { readReviews } from "./review-session";
 import { checkResults, taskStatus, type Label, type Status, type Task } from "./task";
+import { trailRan } from "./trail";
 
 export interface TaskMetric {
   at: string;
@@ -22,6 +23,8 @@ export interface TaskMetric {
   tokens_source?: "flag" | "transcript";
   // Bus and board activity during the task (plan 02), when there was any.
   bus?: BusMetric;
+  // Plan 14 9.8: a trail call ran during the task (the guard's marker).
+  trail?: boolean;
 }
 
 export interface BusMetric {
@@ -96,6 +99,7 @@ export function buildMetric(cwd: string, config: Table, task: Task, tokens?: num
     rework: fails.length,
     findings,
     duration_s: Math.max(0, Math.round((now.getTime() - Date.parse(task.started)) / 1000)),
+    trail: trailRan(cwd, task.started),
   };
   const bus = busMetrics(readEvents(cwd).filter((e) => e.at >= task.started && (e.kind.startsWith("bus.") || e.kind.startsWith("board."))));
   if (busActive(bus)) metric.bus = bus;

@@ -87,6 +87,16 @@ Defaults are what a fresh `saw init` gives you. "Key" is the setting that contro
 | Automation | Autopilot chains: `needs:` dependencies stack on the previous item's branch; `auto_approve_tiers` runs trivial/standard `[proposed]` items | off (`[]`) | `autopilot.auto_approve_tiers` | autopilot |
 | | Planner: `saw plan "<goal>"` writes ADR drafts, a roadmap and validated `[proposed]` queue items | manual | `[plan]` | `claude` CLI |
 
+## Project lifecycle (plan 14 WP12)
+
+| Feature | Default | Command | Notes |
+|---|---|---|---|
+| Start a project: init if needed, the architecture interview (one question at a time, each with a recommendation), ADRs with a `stack:` block, a UI direction, a roadmap of ~1-hour features | manual | `saw start` | Ends at one owner approval |
+| Roadmap check and owner-only signed approval | manual | `saw roadmap check`, `saw roadmap approve` | A content change needs approving again |
+| Spec per feature: the done contract in `docs/features/<slug>.md` (acceptance criteria, files in scope, tests, docs, ADR needed?, risk flags) | on with `saw next` | `saw next`, `saw next --ticket <ref>` | Auth, payments and data risks raise the tier to critical |
+| Continue a project: the next approved item becomes a spec and a feature task; a Verified end marks it done | manual | `saw next` | Units and handoffs come with plan 14 WP3 |
+| Existing repos: `saw init` records the detected stack as an ADR and fills AGENTS.md's commands; the interview skips what was detected | on | `saw init`, `saw start` | |
+
 ## Automation baseline (2.0.0-beta.1)
 
 `automation = "auto"` (the default) turns these on together; `assisted` keeps v1's soft defaults and `manual` turns the automation off. A committed `workflow.toml` can still only tighten guardrails. Details per key: [COMMANDS.md](COMMANDS.md#automation-baseline-keys-200-beta1).
@@ -118,7 +128,7 @@ Defaults are what a fresh `saw init` gives you. "Key" is the setting that contro
 
 ## Org kernel (2.0.0-beta.2)
 
-Roles, teams and processes as files, a business layer, and identity in the guard. Off by default; details: [COMMANDS.md](COMMANDS.md#org-keys-200-beta2).
+Roles, teams and processes as files, a business layer, and identity in the guard. A separate opt-in module (ADR 0005): source in `packages/org/`, plugin `saw-org`, released with saw. Off by default: `saw org enable` turns it on, `saw org disable` off. With it off, core loads no org code and the org commands say so. Details: [COMMANDS.md](COMMANDS.md#org-keys-200-beta2).
 
 | Feature | Default | Key | Needs |
 |---|---|---|---|
@@ -127,8 +137,10 @@ Roles, teams and processes as files, a business layer, and identity in the guard
 | `saw org lint`: schema check of every file, plus unreachable stages, unknown owners and ungated cycles in each process | manual | | |
 | Work items: each task records `task.process`, `task.role` and `task.team` | off | `org.enabled`, `org.default_process`, `org.default_team` | |
 | Business layer `~/.saw/businesses/<id>/business.toml`, between global and project, only for projects it lists | off (`""`) | `org.business` | |
-| Identity: `SAW_ROLE` applies a role's grants, which can only tighten the layers; an unknown role denies file changes | off (unset) | `SAW_ROLE` env | |
-| Built-in `solo` role and `sdlc-v1` process (`templates/org/`) | on | | |
+| Identity: `SAW_ROLE` applies a role's grants, which can only tighten the layers; an unknown role, or the org being off, denies file changes | off (unset) | `SAW_ROLE` env | `org.enabled` |
+| Built-in `solo` role and `sdlc-v1` process (`packages/org/templates/`) | on (with the org) | | |
+| `saw org enable \| disable [--scope ...]`: turn the org module on or off | off | `org.enabled` | |
+| `saw api task\|checks\|review\|guard\|handoff --json`: core state as JSON, the stable interface the org (or any tool) calls; `CORE_API_VERSION` 1 | manual | | |
 
 ## Bus and board (2.0.0-beta.3)
 

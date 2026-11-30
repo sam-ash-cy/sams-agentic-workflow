@@ -1,81 +1,42 @@
-// The org module's entry point for the dispatcher (plan 03; layout of ADR 0005 / PR #99).
-// saw core runs it as a separate process with {config, cwd} as JSON on stdin and never
-// imports this package:
-//   saw org tick                one dispatch pass
-//   saw org run [--ticks N]     tick every org.tick_seconds until saw org stop (or N ticks)
-//   saw org stop                halt dispatch, stop runs at a safe point, release their items
-//   saw org status              what is running, waiting and blocked, and why
+// The org module's entry point (ADR 0005). saw core runs this as a separate process only
+// when org.enabled is on (cli/src/org-gate.ts), with JSON on stdin:
+//   identity                      {config, input, cwd, home?, role} -> {role, actions, verdict}
+//   role|team|process|org lint    {config, cwd}                     -> human output, exit code
+//   board|msg|bus ...             {config, cwd}                     -> the bus and board (plan 02)
+//   org tick|run|stop|status      {config, cwd}                     -> the dispatcher (plan 03, dispatch.ts)
+// Core trusts nothing it gets back beyond tightening autonomy.actions, so this file can't
+// widen what the guard allows.
 
 import { readFileSync } from "node:fs";
-import type { Table } from "./core";
-import { lockedTick, readDispatch, resume, statusLines, stop, type OrgDeps } from "./org";
-import type { Runner } from "./runner";
-import { headlessRunner } from "./runner-session";
-import { subagentRunner } from "./runner-subagent";
-import { worktreeRunner } from "./runner-worktree";
+import { busCommand } from "./bus-commands";
+import { orgCommand } from "./commands";
+import { orgDispatch } from "./dispatch";
+import { identity } from "./identity";
 
-export const ORG_DISPATCH_USAGE = `  org tick                           one dispatch pass: collect finished runs, start new ones (plan 03)
-  org run [--ticks N]                tick every org.tick_seconds until saw org stop
-  org stop                           halt dispatch; stop runs at a safe point and release their items
-  org status                         what is running, waiting and blocked, and why`;
-
-const enabled = (config: Table, id: string): boolean => (((config.runners ?? {}) as Record<string, { enabled?: boolean }>)[id]?.enabled ?? true) !== false;
-
-export function realRunners(cwd: string, config: Table): Map<string, Runner> {
-  const base = (((config.branch ?? {}) as Table).base as string | undefined) || "main";
-  return new Map<string, Runner>([
-    ["worktree", worktreeRunner({ cwd, enabled: enabled(config, "worktree"), base })],
-    ["session", headlessRunner({ id: "session", cwd, enabled: enabled(config, "session"), base })],
-    ["subagent", subagentRunner(cwd, enabled(config, "subagent"))],
-  ]);
-}
-
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-
-export async function orgDispatch(sub: string | undefined, args: string[], cwd: string, config: Table, deps: OrgDeps = { runners: realRunners(cwd, config) }): Promise<number> {
-  if (sub === "status") {
-    for (const l of statusLines(cwd)) console.log(l);
-    return 0;
-  }
-  if (sub === "stop") {
-    console.log(`org stop: ${await stop(cwd, config, deps)} run(s) stopped; dispatch halted (saw org run resumes)`);
-    return 0;
-  }
-  if (sub === "tick" || sub === "run") {
-    const i = args.indexOf("--ticks");
-    const max = sub === "tick" ? 1 : i >= 0 ? Number(args[i + 1]) : Infinity;
-    if (!(max >= 1)) {
-      console.error("saw: --ticks needs a whole number, 1 or more");
-      return 1;
-    }
-    if (sub === "run") resume(cwd);
-    const seconds = Number(((config.org ?? {}) as Table).tick_seconds) || 60;
-    for (let n = 0; n < max; n++) {
-      if (sub === "run" && readDispatch(cwd).stopping) break;
-      try {
-        const r = await lockedTick(cwd, config, deps);
-        console.log(`org tick: started ${r.started.length}, finished ${r.finished.length}, blocked ${r.blocked.length}${r.escalated.length ? `, escalated ${r.escalated.join(", ")}` : ""}`);
-        for (const b of r.blocked) console.log(`  blocked ${b.item ?? `${b.role} inbox`}: ${b.reason}`);
-      } catch (e) {
-        console.error(`saw: ${(e as Error).message}`);
-        return 1;
-      }
-      if (n + 1 < max) await sleep(seconds * 1000);
-    }
-    return 0;
-  }
-  console.error(`saw: usage:\n${ORG_DISPATCH_USAGE}`);
-  return 1;
-}
-
-if (import.meta.main) {
-  const [sub, ...args] = process.argv.slice(2);
-  let payload: { config?: Table; cwd?: string };
+async function main(argv: string[]): Promise<number> {
+  const [command, sub, key] = argv;
+  let payload: { config?: Record<string, unknown>; input?: Record<string, unknown>; cwd?: string; home?: string; role?: string };
   try {
     payload = JSON.parse(readFileSync(0, "utf8") || "{}");
   } catch {
     console.error("saw-org: stdin isn't JSON");
-    process.exit(2);
+    return 2;
   }
-  process.exitCode = await orgDispatch(sub, args, payload.cwd ?? process.cwd(), payload.config ?? {});
+  const config = payload.config ?? {};
+  const cwd = payload.cwd ?? process.cwd();
+  if (command === "identity") {
+    const r = identity(config, payload.input ?? {}, cwd, { SAW_ROLE: payload.role }, payload.home);
+    const actions = ((r.config.autonomy ?? {}) as { actions?: unknown }).actions ?? null;
+    console.log(JSON.stringify({ role: r.role ?? null, actions, verdict: r.verdict ?? null }));
+    return 0;
+  }
+  if (command === "board" || command === "msg" || command === "bus") return busCommand(argv, cwd, config);
+  if (command === "org" && ["tick", "run", "stop", "status"].includes(sub ?? "")) return orgDispatch(sub, argv.slice(2), cwd, config);
+  if (!command) {
+    console.error("saw-org: no command");
+    return 2;
+  }
+  return orgCommand(command, sub, key, cwd, config);
 }
+
+process.exitCode = await main(process.argv.slice(2));

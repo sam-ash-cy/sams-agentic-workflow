@@ -26,6 +26,30 @@ saw init --upgrade --dry-run
 saw doctor --hooks
 ```
 
+## Project lifecycle
+
+Start a project once, then continue it one feature at a time (plan 14 WP12).
+
+| Command | What it does |
+|---|---|
+| `saw start [--dry-run] [--branch <b>]` | Runs `saw init` when there's no `workflow.toml`, writes a skeleton `docs/plans/roadmap.md`, prints the architecture interview (goal, users, type, language, framework, data, auth, UI, tests, deploy, constraints, each with a recommendation; on a repo with code, only what the files don't say) and opens a complex foundation task (default branch `feat/foundation`) whose acceptance criteria are the ADRs, a passing roadmap check and the owner's approval. |
+| `saw roadmap [status]` | The roadmap's items, their status (`todo`, `doing`, `done`, `dropped`), whether it is approved, and the next item. |
+| `saw roadmap check` | Problems that block approval (no accept line, unknown status, tier or `needs:` slug, a dependency cycle, a bad slug) and size warnings (tier complex or critical, or more than 5 accept lines: likely more than an hour). Exits 1 on a problem. |
+| `saw roadmap approve` | Owner only, in your own terminal outside Claude Code (same check as `saw task waive`). Signs the items' content with the machine's review key in `.saw/roadmap-approval.json`. Moving an item through its statuses keeps the approval; changing an item's text, tier, needs, accept or adr lines needs approving again. |
+| `saw next [--dry-run] [--branch <b>]` | Takes the item in progress, or the first `todo` item whose `needs:` are done or dropped, writes its spec `docs/features/<slug>.md` (kept if it exists), marks it `doing` and opens a feature task (branch `feat/<slug>`) with its acceptance criteria. Refuses while another task is open or the roadmap isn't approved. |
+| `saw next --ticket <ref> [--title "<t>"] [--tier <t>] [--accept "<c>"]...` | The same from a ticket, with no roadmap needed: the slug comes from the title or the ticket reference. |
+
+The spec is the done contract: acceptance criteria, files in scope, tests, docs to update, ADR needed?, risk flags. Risk flags come from the feature's words and the stack; auth, payments and data (migration, schema) raise the task to critical. An edited spec's acceptance criteria win over the roadmap's. A Verified `saw task end` marks the item `done` and the spec `status: shipped`. Each feature runs as one unit in the session: `unitPlan` in `cli/src/roadmap.ts` is the hook point for the unit dispatcher and handoffs (plan 14 WP3).
+
+`saw init` on a repo that already has code (a manifest, or source files in the top two levels) detects the stack (type, language, package manager, framework, tests, UI, data, auth, deploy), records it in `docs/decisions/NNNN-stack.md` with a front matter `stack:` block unless an ADR already has one, and fills AGENTS.md's blank command lines from `package.json` scripts.
+
+```bash
+saw start
+saw roadmap check
+saw roadmap approve   # you, in your own terminal
+saw next
+```
+
 ## Configuration commands
 
 | Command | What it does |
@@ -536,9 +560,9 @@ The org kernel ([plan 01](plans/v2/01-org-kernel.md)). With `org.enabled = false
 | `org.enabled` | `false` | Each new task is written as a work item: `task.process` (from `org.default_process`) and `task.role` (`solo`). |
 | `org.business` | `""` | The business this project belongs to (`^[a-z][a-z0-9-]{0,63}$`). Its `~/.saw/businesses/<id>/business.toml` is a layer between global and project, but only when that file's `projects` lists this project's path; otherwise it's ignored with a warning. `saw explain` shows the business row. |
 | `org.default_team` | `""` | The team new work items go to, recorded as `task.team`. Empty: none. |
-| `org.default_process` | `"sdlc-v1"` | The process new work items follow. `sdlc-v1` (built in, `templates/org/processes/`) is the v1 tier paths. |
+| `org.default_process` | `"sdlc-v1"` | The process new work items follow. `sdlc-v1` (built in, `packages/org/templates/processes/`) is the v1 tier paths. |
 
-Identity: `SAW_ROLE=<id>` in the environment of the Claude Code process (read by the guard hook, not from the command) applies that role's grants. A role's `autonomy.*` levels and `paths.write` globs intersect with the settings layers and can only tighten them: a role granting `push: auto` under `autonomy.actions.push = "ask"` resolves to `ask`. Globs that leave the project are dropped, and `[safety]` deny rules and the settings-file edit guard still apply: a role can add a denial but never lift one. An unknown `SAW_ROLE`, or one with a role file that fails to parse in any scope, denies anything that changes files. A shell write under a role with a restricted `paths.write` asks. `paths.read` is parsed but not enforced yet. Role, team and process files over 64 KB, or with unknown or prototype keys, or whose `id` doesn't match the file name, are rejected; a process has at most 100 stages. Schemas: `schema/role.schema.json`, `team.schema.json`, `process.schema.json`.
+Identity: `SAW_ROLE=<id>` in the environment of the Claude Code process (read by the guard hook, not from the command) applies that role's grants. A role's `autonomy.*` levels and `paths.write` globs intersect with the settings layers and can only tighten them: a role granting `push: auto` under `autonomy.actions.push = "ask"` resolves to `ask`. Globs that leave the project are dropped, and `[safety]` deny rules and the settings-file edit guard still apply: a role can add a denial but never lift one. An unknown `SAW_ROLE`, or one with a role file that fails to parse in any scope, denies anything that changes files. A shell write under a role with a restricted `paths.write` asks. `paths.read` is parsed but not enforced yet. Role, team and process files over 64 KB, or with unknown or prototype keys, or whose `id` doesn't match the file name, are rejected; a process has at most 100 stages. Schemas: `packages/org/schema/role.schema.json`, `team.schema.json`, `process.schema.json`. The org is an opt-in module (ADR 0005): `saw org enable` turns it on; with it off, a set `SAW_ROLE` denies file changes.
 
 ### `[bus]` and `[board]` keys (2.0.0-beta.3)
 

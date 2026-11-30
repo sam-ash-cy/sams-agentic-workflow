@@ -1,18 +1,18 @@
-﻿// Plan 02 review findings D3-D6 and S2-S6: each has a test here (S1 and D2 live in
+// Plan 02 review findings D3-D6 and S2-S6: each has a test here (S1 and D2 live in
 // bus.test.ts and board.test.ts).
 
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULTS, type Table } from "../src/defaults";
-import { guardCommand } from "../src/guard";
-import { run } from "../src/main";
-import { addItem, withLock, type Item } from "../src/org/board";
-import { pruneThreads, sendMessage } from "../src/org/bus";
-import type { Process } from "../src/org/process";
-import { acceptRemoteItem, acceptRemoteRecords, skipsHumanGate } from "../src/org/transport-git";
-import { fakeGitHub, githubTransport } from "../src/org/transport-github";
+import { DEFAULTS, type Table } from "../../../cli/src/defaults";
+import { guardCommand } from "../../../cli/src/guard";
+import { run } from "../../../cli/src/main";
+import { addItem, withLock, type Item } from "../src/board";
+import { pruneThreads, sendMessage } from "../src/bus";
+import type { Process } from "../src/process";
+import { acceptRemoteItem, acceptRemoteRecords, skipsHumanGate } from "../src/transport-git";
+import { fakeGitHub, githubTransport } from "../src/transport-github";
 
 const T0 = new Date("2026-11-29T10:00:00.000Z");
 const ENV_KEYS = ["SAW_ROLE", "SAW_ORIGIN", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"] as const;

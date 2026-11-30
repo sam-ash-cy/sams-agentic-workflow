@@ -2,6 +2,7 @@
 // matching reviewer subagent's SubagentStop signs a verdict; the main session can't
 // record one. Reviewers are picked by diff size and paths, and are read-only.
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { committedRepo } from "./helpers";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,15 +27,7 @@ const git = (cwd: string, ...args: string[]): void => {
 };
 
 function repo(toml = ""): { cwd: string; config: ReturnType<typeof resolve>["config"] } {
-  const cwd = mkdtempSync(join(tmpdir(), "saw-signed-"));
-  git(cwd, "init", "-q", "-b", "feat/x");
-  git(cwd, "config", "user.email", "t@example.com");
-  git(cwd, "config", "user.name", "t");
-  writeFileSync(join(cwd, "workflow.toml"), toml);
-  writeFileSync(join(cwd, ".gitignore"), ".saw/\n");
-  writeFileSync(join(cwd, "a.ts"), "export const a = 1;\n");
-  git(cwd, "add", ".");
-  git(cwd, "commit", "-q", "-m", "init");
+  const cwd = committedRepo("saw-signed-", { "workflow.toml": toml, ".gitignore": ".saw/\n", "a.ts": "export const a = 1;\n" }, "feat/x");
   const none = join(cwd, "none.toml");
   return { cwd, config: resolve(cwd, {}, { global: none, project: none, local: join(cwd, "workflow.toml") }).config };
 }

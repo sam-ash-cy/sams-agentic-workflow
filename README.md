@@ -9,21 +9,30 @@
 
 # sams-agentic-workflow
 
+#THIS WORKFLOW IS IN EARLY DEVELOPMENT. EXPECT ISSUES. I AM IN THE PROCESS OF A COMPLETE OVERHAUL. STAY TUNED.
+
 **Make your coding agent prove it's done.** A Claude Code plugin that sizes every task by risk, blocks "done" until real checks pass, and enforces your guardrails with hooks, not polite instructions.
 
 <p align="center"><img src="assets/demo.svg" alt="A task routed as standard, a force push blocked by the guard, then the gate holding 'done' until the test and code review pass" width="800"></p>
 
-## Install in 30 seconds
+## Install
 
-Needs [bun](https://bun.sh) 1.3+ and [Claude Code](https://claude.com/claude-code). In Claude Code:
+**Prerequisites:** [bun](https://bun.sh) 1.3+, git and [Claude Code](https://claude.com/claude-code). Recommended: [`gh`](https://cli.github.com) 2.94+ (PRs, `saw repo`, autopilot) and [gitleaks](https://github.com/gitleaks/gitleaks) (without it the pre-commit hook skips the secret scan with a one-line note). Optional but strongly recommended: [Trail](#trail-strongly-recommended). Details: [docs/STARTUP.md](docs/STARTUP.md#prerequisites).
 
+The plugin's hooks call `saw`, so `saw` must be on your PATH. Clone, add `bin/` to PATH, run the bootstrap (it installs the plugin), then let `/workflow-setup` guide the rest.
+
+macOS / Linux:
+
+```bash
+git clone https://github.com/sam-ash-cy/sams-agentic-workflow.git ~/sams-agentic-workflow
+export PATH="$HOME/sams-agentic-workflow/bin:$PATH"   # also add to ~/.bashrc or ~/.zshrc
+saw doctor --no-plugin
+sh ~/sams-agentic-workflow/bootstrap.sh
 ```
-/plugin marketplace add sam-ash-cy/sams-agentic-workflow
-/plugin install sams-agentic-workflow@sams-agentic-workflow
-/workflow-setup
-```
 
-Then run `/dashboard-pane` to see and switch every setting in a pane beside the chat (installed by default with the setup). `/workflow-setup` walks you through global and project setup; `/workflow-setup full` lists every setting to turn on or off. Prefer the terminal, or want one prompt that does it all? See [docs/STARTUP.md](docs/STARTUP.md).
+Windows: the PowerShell commands are in [docs/STARTUP.md](docs/STARTUP.md#1-clone-and-put-saw-on-your-path).
+
+Then, in Claude Code, run `/workflow-setup`. It checks the install and walks you through global and project setup; `/workflow-setup full` lists every setting to turn on or off. `/dashboard-pane` shows and switches every setting in a pane beside the chat (installed by default with the setup). Upgrading from 1.x: [docs/how-to/upgrade-v2.md](docs/how-to/upgrade-v2.md).
 
 ## Why it's different
 
@@ -52,6 +61,8 @@ Coding agents treat a typo and a payment migration the same way, say "done" befo
 | **Autopilot** | an approved queue worked through headlessly, one session and PR per item; `needs:` stacks dependent items on each other's branches |
 
 **45+ features and 10 mods (`dashboard-pane` on by default), every one switchable globally, per project, or just for you.** See the [full feature list](docs/FEATURES.md).
+
+**One agent by default.** saw manages a single agent's project lifecycle. Running a team of agents (roles, teams, processes) is a separate opt-in module in this repo, `saw-org`, released with saw: `saw org enable` turns it on. With it off, none of its code loads. See [ADR 0005](docs/decisions/0005-core-lifecycle-org-module.md).
 
 ## Configure it your way
 

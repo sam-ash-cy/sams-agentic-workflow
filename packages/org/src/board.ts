@@ -7,8 +7,8 @@
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import type { Table } from "../defaults";
-import { logEvent } from "../events";
+import type { Table } from "../../../cli/src/defaults";
+import { logEvent } from "../../../cli/src/events";
 import type { Process, Stage } from "./process";
 import { loadProcesses } from "./scope";
 

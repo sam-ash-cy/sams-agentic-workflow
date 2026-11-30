@@ -6,9 +6,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULTS, type Table } from "../src/defaults";
-import { addEvidence, addItem, boardDir, casWrite, claimItem, getItem, listItems, moveItem, releaseItem, setArtifact, transition, TRANSITIONS, withLock, type State } from "../src/org/board";
-import { run } from "../src/main";
+import { DEFAULTS, type Table } from "../../../cli/src/defaults";
+import { addEvidence, addItem, boardDir, casWrite, claimItem, getItem, listItems, moveItem, releaseItem, setArtifact, transition, TRANSITIONS, withLock, type State } from "../src/board";
+import { run } from "../../../cli/src/main";
 
 const T0 = new Date("2026-11-29T10:00:00.000Z");
 const minutes = (n: number): Date => new Date(T0.getTime() + n * 60_000);

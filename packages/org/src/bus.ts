@@ -6,8 +6,8 @@
 
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, writeSync } from "node:fs";
 import { join } from "node:path";
-import type { Table } from "../defaults";
-import { logEvent } from "../events";
+import type { Table } from "../../../cli/src/defaults";
+import { logEvent } from "../../../cli/src/events";
 import { getItem, insideProject, ITEM_ID, newId, type Item } from "./board";
 import { busSecretLabels, MAX_BODY, MESSAGE_ID, THREAD_ID, TRUST, TYPES, validAck, validMessage, type MessageType, type Trust } from "./records";
 import { ID } from "./role";

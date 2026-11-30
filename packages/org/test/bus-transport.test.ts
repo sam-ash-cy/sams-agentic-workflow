@@ -7,12 +7,12 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULTS, type Table } from "../src/defaults";
-import { boardDir, getItem, type Item } from "../src/org/board";
-import { fsTransport, prunedThreads, threadsDir, tombstoneThreads, type Transport } from "../src/org/transport-fs";
-import { gitTransport } from "../src/org/transport-git";
-import { fakeGitHub, githubTransport } from "../src/org/transport-github";
-import { transportFor } from "../src/org/bus";
+import { DEFAULTS, type Table } from "../../../cli/src/defaults";
+import { boardDir, getItem, type Item } from "../src/board";
+import { fsTransport, prunedThreads, threadsDir, tombstoneThreads, type Transport } from "../src/transport-fs";
+import { gitTransport } from "../src/transport-git";
+import { fakeGitHub, githubTransport } from "../src/transport-github";
+import { transportFor } from "../src/bus";
 
 const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.com", GIT_TERMINAL_PROMPT: "0" };
 const git = (cwd: string, ...args: string[]): string => {

@@ -10,8 +10,8 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { branchSettings } from "../branch";
-import type { Table } from "../defaults";
+import { branchSettings } from "../../../cli/src/branch";
+import type { Table } from "../../../cli/src/defaults";
 import { boardDir, getItem, ITEM_ID, validItem, withLock, writeJsonAtomic, type Evidence, type Item } from "./board";
 import type { Process } from "./process";
 import { acceptRemoteMessage, validAck } from "./records";

@@ -5,9 +5,9 @@
 
 export type { Table } from "../../../cli/src/defaults";
 export { logEvent } from "../../../cli/src/events";
-export { claimItem, getItem, listItems, moveItem, releaseItem, withLock, writeJsonAtomic, type Item } from "../../../cli/src/org/board";
-export { inbox, readThread, sendMessage, syncBus, type Message } from "../../../cli/src/org/bus";
-export { loadOrg, loadProcesses } from "../../../cli/src/org/scope";
-export { listThreads } from "../../../cli/src/org/transport-fs";
-export { identity } from "../../../cli/src/org/identity";
+export { claimItem, getItem, listItems, moveItem, releaseItem, withLock, writeJsonAtomic, type Item } from "./board";
+export { inbox, readThread, sendMessage, syncBus, type Message } from "./bus";
+export { loadOrg, loadProcesses } from "./scope";
+export { listThreads } from "./transport-fs";
+export { identity } from "./identity";
 export { claudeArgv, disallowed, parseSession, type Session } from "../../../cli/src/headless";
