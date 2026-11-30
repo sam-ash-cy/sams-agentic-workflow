@@ -16,7 +16,7 @@ import { AGENTS, checkAdapters, installAdapters } from "./adapters";
 import { syncVault, vaultPath } from "./vault";
 import { budgetHook, contextHook, routerNudge } from "./context";
 import { planModelWarning } from "./model-guard";
-import { applyBranch, branchSettings, currentBranch, fastForward, fastForwardOn, markWorktreeTask, planBranch } from "./branch";
+import { applyBranch, branchSettings, currentBranch, fastForward, fastForwardOn, markWorktreeTask, planBranch, worktreeTask } from "./branch";
 import { guardHook, readOnlyGuard, unreadableSettingsGuard } from "./guard";
 import { repairTrail, saveTrailState, TRAIL_INIT, TRAIL_INSTALL, trailMode, trailReady, trailSaving, trailSetupLine, trailState } from "./trail";
 import { sessionHook, UNITS } from "./sessions";
@@ -34,7 +34,9 @@ import { compare, formatAb, runAb, summarise, type Comparison, type EvalRunner, 
 import { failureCandidates } from "./failures";
 import { configSuggestions, readProposals, retro } from "./retro";
 import { companionWarnings, compareUrl, pin, readLock, readSyncedPluginNames, verifyLock } from "./deps";
-import { ensureGitignore, initProject, trackedSaw, uninstall, upgrade, workspaceRepos, type ChangeReport, type InitReport } from "./init";
+import { ensureGitignore, guessType, initProject, trackedSaw, uninstall, upgrade, workspaceRepos, type ChangeReport, type InitReport } from "./init";
+import { detectStack, hasCode, interview, readStackFacts, startBrief } from "./start";
+import { approval, approveRoadmap, FEATURES_DIR, nextItem, readRoadmap, ROADMAP, roadmapProblems, roadmapSkeleton, setItemStatus, setSpecStatus, sizeWarnings, specAccept, specTier, ticketSlug, unitPlan, writeSpec, type SpecInput } from "./roadmap";
 import { spawnSync } from "node:child_process";
 import { lintContext, lintMemory } from "./lint";
 import { docsNudge, docsStatus, REFRESH_BRIEF } from "./docs";
@@ -49,7 +51,7 @@ import { formatHook, runCheck, TRUSTED_LAYERS } from "./run";
 import { checkMods, DEFAULT_MODS, listMods } from "./mods";
 import { addProject, deadProjects, inspectProject, listProjects, pruneProjects, registerProject, removeProject } from "./projects";
 import { verifyMode } from "./verify-guard";
-import { withGitMemo, acceptanceLine, acceptanceProblem, addAcceptance, currentTask, endTask, gate, gitStatusHash, isSawProject, markUntaskedEdit, noteUnverifiedExit, noChecksWarning, pickTier, recordCheck, recordVerifiedTree, reclassifyTask, retierTask, reviewEvidence, statusProblems, setPhase, staleMessage, staleTask, startTask, storedTreeHash, storeTreeHash, takeUnverifiedExit, taskReport, writeStatusFile, taskStatus, taskSkills, taskSteps, type Status, editOpensProvisional, openProvisional } from "./task";
+import { withGitMemo, acceptanceLine, acceptanceProblem, addAcceptance, currentTask, endTask, gate, gitStatusHash, isSawProject, markUntaskedEdit, noteUnverifiedExit, noChecksWarning, pickTier, recordCheck, recordVerifiedTree, reclassifyTask, retierTask, reviewEvidence, statusProblems, setPhase, staleMessage, staleTask, startTask, storedTreeHash, storeTreeHash, takeUnverifiedExit, taskReport, writeStatusFile, taskStatus, taskSkills, taskSteps, type Status, editOpensProvisional, openProvisional, linkFeature } from "./task";
 import { routingMode } from "./routing-guard";
 import { subagentHook } from "./subagent";
 import { reviewerStarted, reviewerStopped, signedMode, signReview, stopReviewsFromPrompt, waiveReview } from "./signed-review";
@@ -82,6 +84,9 @@ ${API_USAGE}
   projects list | add <path> [--setup] | remove <path>   the projects saw knows about (~/.saw/projects.json); add scans the folder; remove only forgets it
   doctor [--hooks] [--no-plugin]    check settings, environment and the Claude Code plugin install (--hooks: time each plugin hook once, in ms)
   init [--dry-run] [--force] [--type <t>] [--hooks] [--agents a,b] [--repo [o/n]]   add workflow.toml, AGENTS.md, CI and the docs/ vault (+ agent adapters; --repo: show the repo plan)
+  start [--dry-run] [--branch <b>]    start a project: saw init if needed, the architecture interview (only what the code doesn't say), then the foundation task; ends at the roadmap
+  roadmap [status] | check | approve  docs/plans/roadmap.md: items and approval; check: problems and size warnings; approve: owner only, in your own terminal
+  next [--ticket <ref> [--title "<t>"] [--tier <t>] [--accept "<c>"]...] [--branch <b>] [--dry-run]   the next approved roadmap item (or a ticket): writes docs/features/<slug>.md (the done contract) and opens its task
   init --workspace <dir> [--apply]   init every git repo directly under <dir> that has no workflow.toml (dry run unless --apply)
   init --upgrade [--dry-run]         update unedited template files to the current template; edited ones are kept
   uninstall [--dry-run]              remove template files you haven't edited
@@ -151,7 +156,7 @@ interface Args {
   accepts: string[];
 }
 
-const VALUE_FLAGS = ["--runs", "--repo", "--pr", "--tier", "--playbook", "--note", "--plugin-dir", "--reviewed-by", "--type", "--tokens", "--case", "--agents", "--tone", "--max-words", "--unit", "--unit-id", "--port", "--report", "--pre", "--base", "--reason", "--since", "--workspace", "--port-from", "--branch"];
+const VALUE_FLAGS = ["--ticket", "--title", "--branch", "--runs", "--repo", "--pr", "--tier", "--playbook", "--note", "--plugin-dir", "--reviewed-by", "--type", "--tokens", "--case", "--agents", "--tone", "--max-words", "--unit", "--unit-id", "--port", "--report", "--pre", "--base", "--reason", "--since", "--workspace", "--port-from"];
 const PLUGIN_ROOT = join(import.meta.dir, "..", "..");
 
 function parseArgs(argv: string[]): Args {
@@ -526,7 +531,7 @@ export function run(argv: string[], cwdArg?: string): number {
       if (problem) return fail(problem);
     }
     if (args.flags.has("--upgrade")) return printChanges("saw init --upgrade", "updated", "kept (edited)", upgrade(cwd, { dryRun }), dryRun);
-    const { report, guessed, typeIgnored } = initProject(cwd, { dryRun, force: args.flags.has("--force"), type });
+    const { report, guessed, typeIgnored, existing } = initProject(cwd, { dryRun, force: args.flags.has("--force"), type });
     if (guessed) console.log(`  project.type = "${guessed.type}" (guessed from ${guessed.from}; change it with saw config set project.type <t>)`);
     if (typeIgnored) console.error(`warning: workflow.toml already exists, so --type was not applied; run: saw config set project.type ${type}`);
     const hooksPath = Bun.spawnSync(["git", "config", "--get", "core.hooksPath"], { cwd }).stdout.toString().trim();
@@ -557,8 +562,16 @@ export function run(argv: string[], cwdArg?: string): number {
       if (existsSync(claude) && !/^@AGENTS\.md/m.test(readFileSync(claude, "utf8"))) {
         console.log("note: your existing CLAUDE.md doesn't import AGENTS.md; add a line `@AGENTS.md` at the top so Claude reads it");
       }
-      console.log("next: fill in AGENTS.md by hand (commands + non-obvious rules only), then start the foundation playbook:");
-      console.log('  saw task start --tier complex --playbook foundation');
+      // 12.6: with code already here, the interview only asks what the files can't say.
+      if (args.flags.has("--from-start")) {
+        // saw start ran this init and goes on to the interview: no "next: saw start".
+      } else if (existing) {
+        const known = Object.entries(existing.facts).map(([k, v]) => `${k}=${v}`).join(", ");
+        console.log(`existing code: detected ${known || "nothing"}${existing.adr ? `; recorded in ${existing.adr}` : ""}`);
+        console.log("next: saw start  (asks only what the code doesn't say, then the roadmap); add the rules AGENTS.md can't infer by hand");
+      } else {
+        console.log("next: saw start  (the architecture interview, then the roadmap you approve once)");
+      }
       if (!args.flags.has("--hooks")) console.log("  optional: saw init --hooks  (runs the context lint before each commit)");
       if (!Object.values(aboutPaths(cwd)).some((p) => existsSync(p))) console.log("  optional: saw about-me, then ask Claude to run the about-me skill (your goals and preferences, read by every session)");
     }
@@ -725,6 +738,9 @@ export function run(argv: string[], cwdArg?: string): number {
   if (command === "eval") return evalCommand(cwd, resolved.config, args);
   if (command === "mods") return modsCommand(args);
   if (command === "projects") return projectsCommand(args);
+  if (command === "start") return startCommand(cwd, resolved.config, args);
+  if (command === "next") return nextCommand(cwd, resolved.config, args);
+  if (command === "roadmap") return roadmapCommand(cwd, args);
   if (command === "task") {
     const code = taskCommand(cwd, resolved.config, args);
     // saw task status writes the file itself from the status it printed.
@@ -1234,6 +1250,130 @@ function gitChanged(cwd: string): string[] {
 
 const NO_TASK = "no open task; start one with saw task start --tier <t> --playbook <p>";
 
+// saw start (plan 14 WP12.2, 12.6): init if needed, the interview brief, then the foundation task.
+function startCommand(cwd: string, config: Table, args: Args): number {
+  const dryRun = args.flags.has("--dry-run");
+  if (!existsSync(join(cwd, "workflow.toml"))) {
+    console.log(`saw start: no workflow.toml, so saw init runs first${dryRun ? " (dry run)" : ""}`);
+    const code = run(["init", "--from-start", ...(dryRun ? ["--dry-run"] : [])], cwd);
+    if (code !== 0) return code;
+    if (!dryRun) config = resolve(cwd, args.overrides).config;
+  }
+  const existing = hasCode(cwd);
+  // A new repo's project.type is the template's default, not a fact: the interview asks it.
+  const type = existing ? guessType(cwd)?.type ?? String((config.project as Table | undefined)?.type ?? "") : undefined;
+  const facts = { ...detectStack(cwd, type || undefined).facts, ...readStackFacts(cwd) };
+  if (!dryRun && !existsSync(join(cwd, ROADMAP))) {
+    mkdirSync(join(cwd, "docs", "plans"), { recursive: true });
+    writeFileSync(join(cwd, ROADMAP), roadmapSkeleton());
+    console.log(`wrote ${ROADMAP} (a skeleton; the interview fills it)`);
+  }
+  for (const line of startBrief(existing, interview(facts, existing), ROADMAP)) console.log(line);
+  if (dryRun) return 0;
+  return taskCommand(cwd, config, {
+    ...args,
+    positional: ["task", "start"],
+    values: { ...args.values, tier: "complex", playbook: "foundation", branch: args.values.branch ?? "feat/foundation" },
+    accepts: [
+      "every settled choice is an ADR in docs/decisions/, the stack in a stack: block",
+      `${ROADMAP} passes saw roadmap check, every item about one hour`,
+      "the owner approved the roadmap (saw roadmap says approved)",
+    ],
+  });
+}
+
+// saw roadmap [status] | check | approve
+function roadmapCommand(cwd: string, args: Args): number {
+  const sub = args.positional[1] ?? "status";
+  try {
+    if (sub === "approve") {
+      const { warnings } = approveRoadmap(cwd);
+      console.log("roadmap approved; saw next builds it feature by feature");
+      for (const w of warnings) console.log(`  size: ${w}`);
+      return 0;
+    }
+    const rm = readRoadmap(cwd);
+    if (!rm) return fail(`no ${ROADMAP}: run saw start`);
+    const problems = roadmapProblems(rm.items);
+    if (sub === "check") {
+      for (const p of problems) console.log(`  problem: ${p}`);
+      for (const w of sizeWarnings(rm.items)) console.log(`  size: ${w}`);
+      console.log(`saw roadmap check: ${problems.length ? `${problems.length} problem(s)` : "ok"}`);
+      return problems.length ? 1 : 0;
+    }
+    if (sub !== "status") return fail("usage: saw roadmap [status] | check | approve");
+    const a = approval(cwd, rm.items);
+    console.log(`roadmap: ${a === "approved" ? "approved" : a === "changed" ? "changed since approval (the owner runs saw roadmap approve again)" : "not approved (the owner runs saw roadmap approve)"}`);
+    for (const i of rm.items) console.log(`  [${i.status}] ${i.slug}${i.tier ? ` (${i.tier})` : ""}: ${i.text}`);
+    const n = nextItem(rm.items);
+    if (n) console.log(`next: ${n.slug}`);
+    return 0;
+  } catch (e) {
+    return fail((e as Error).message);
+  }
+}
+
+// saw next (plan 14 WP12.3-12.4): the next approved roadmap item, or a ticket, becomes a
+// spec (the done contract) and a feature task. No setup questions.
+function nextCommand(cwd: string, config: Table, args: Args): number {
+  const dryRun = args.flags.has("--dry-run");
+  const open = currentTask(cwd);
+  if (open && !open.provisional) return fail(`a ${open.tier} / ${open.playbook} task is open${open.feature ? ` (${open.feature})` : ""}: finish it with saw task end first`);
+  // A feature opened in a worktree keeps its task (and its doing status) there.
+  const elsewhere = worktreeTask(cwd);
+  if (elsewhere) return fail(`a task is open in the worktree ${elsewhere.path} (${elsewhere.name}): finish it there with saw task end first`);
+  const stack = readStackFacts(cwd);
+  const date = new Date().toISOString().slice(0, 10);
+  let spec: SpecInput;
+  let fromRoadmap = false;
+  const ticket = args.values.ticket?.trim();
+  if (ticket !== undefined) {
+    if (!ticket) return fail("--ticket needs a reference (ENG-123 or a link)");
+    const title = args.values.title?.trim() || ticket;
+    spec = { slug: ticketSlug(ticket, args.values.title), title, source: ticket, tier: specTier(args.values.tier, args.accepts, title, stack), accept: args.accepts, date, stack };
+  } else {
+    const rm = readRoadmap(cwd);
+    if (!rm) return fail(`no ${ROADMAP}: run saw start first, or take a ticket with saw next --ticket <ref>`);
+    const problems = roadmapProblems(rm.items);
+    if (problems.length) return fail(`fix the roadmap first:\n  ${problems.join("\n  ")}`);
+    const a = approval(cwd, rm.items);
+    if (a !== "approved") return fail(a === "changed" ? "the roadmap changed since the owner approved it: they run saw roadmap approve again, in their own terminal" : "the roadmap isn't approved yet: the owner runs saw roadmap approve, in their own terminal");
+    const item = nextItem(rm.items);
+    if (!item) {
+      if (rm.items.some((i) => i.status === "todo")) return fail("every todo item waits on another one (needs:); check the roadmap");
+      console.log("saw next: the roadmap is done. Add features (the owner approves again) or take a ticket with saw next --ticket <ref>");
+      return 0;
+    }
+    fromRoadmap = true;
+    spec = { slug: item.slug, title: item.text || item.slug, source: `roadmap:${item.slug}`, tier: specTier(item.tier, item.accept, item.text, stack), accept: item.accept, adr: item.adr, date, stack };
+  }
+  const path = `${FEATURES_DIR}/${spec.slug}.md`;
+  console.log(`next: ${spec.title} (${spec.source}) · ${spec.tier}`);
+  if (dryRun) {
+    console.log(`spec: ${path} (dry run, nothing written)`);
+    return 0;
+  }
+  // An edited spec is the contract: its acceptance criteria win over the roadmap's.
+  const accept = specAccept(cwd, path) ?? spec.accept;
+  const code = taskCommand(cwd, config, {
+    ...args,
+    positional: ["task", "start"],
+    values: { ...args.values, tier: spec.tier, playbook: "feature", unit: "feature", "unit-id": spec.slug, branch: args.values.branch ?? `feat/${spec.slug}` },
+    accepts: accept,
+  });
+  if (code !== 0) return code;
+  // A complex or critical feature may have opened a worktree: the spec and roadmap move there.
+  const where = currentTask(cwd) ? cwd : worktreeTask(cwd)?.path ?? cwd;
+  const w = writeSpec(where, spec);
+  console.log(`spec: ${w.path}${w.created ? " (written: list Files in scope before the first edit)" : " (kept: it already exists)"}`);
+  setSpecStatus(where, w.path, "building");
+  if (fromRoadmap) setItemStatus(where, spec.slug, "doing");
+  linkFeature(where, spec.slug, w.path);
+  console.log(`units: ${unitPlan(config, w.path).note}`);
+  if (!accept.length) console.log("accept: none yet; write them in the spec, then saw task accept add \"<criterion>\" for each");
+  return 0;
+}
+
 function taskCommand(cwd: string, config: Table, args: Args): number {
   const [, sub, name, status] = args.positional;
   try {
@@ -1314,6 +1454,10 @@ function taskCommand(cwd: string, config: Table, args: Args): number {
         logEvent(cwd, config, "warn", "task.unverified", `${open.tier} task closed ${status.label}: ${reason}`, { label: status.label, reason, tier: open.tier, failed: status.failed, missing: status.missing, unconfigured: status.unconfigured, ...(status.floor ? { floor: status.floor } : {}) });
       } else {
         // verify.mode hard with no task open: commits pass only for the tree this task verified.
+        // saw next's feature: done on the roadmap, its spec shipped. Written before the
+        // verified tree is recorded, so these edits count as verified.
+        if (open.feature && readRoadmap(cwd)?.items.some((i) => i.slug === open.feature) && setItemStatus(cwd, open.feature, "done")) console.log(`roadmap: ${open.feature} done; saw next takes the next one`);
+        if (open.spec) setSpecStatus(cwd, open.spec, "shipped");
         recordVerifiedTree(cwd);
       }
       if (features.metrics) {

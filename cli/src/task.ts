@@ -51,6 +51,10 @@ export interface Task {
   process?: string;
   role?: string;
   team?: string;
+  // saw next (plan 14 WP12.4): the roadmap item (or ticket) this task builds, and its spec.
+  // A Verified saw task end marks the item done and the spec shipped.
+  feature?: string;
+  spec?: string;
 }
 
 export interface CheckResult {
@@ -1023,4 +1027,13 @@ export function repeatedFailures(cwd: string, task: Task): string[] {
   for (const r of checkResults(cwd, task.from)) if (r.status === "fail") counts.set(r.name, (counts.get(r.name) ?? 0) + 1);
   // Only checks still failing: one that has since passed needs no debugging.
   return [...counts].filter(([name, n]) => n >= 2 && latest.get(name)?.status === "fail").map(([name]) => name);
+}
+
+// saw next: ties the open task to the feature it builds (plan 14 WP12.4).
+export function linkFeature(cwd: string, feature: string, spec: string): Task {
+  const task = currentTask(cwd);
+  if (!task) throw new Error("no task open");
+  Object.assign(task, { feature, spec });
+  writeFileSync(join(dir(cwd), "task.json"), JSON.stringify(task, null, 2) + "\n");
+  return task;
 }
