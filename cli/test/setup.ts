@@ -6,6 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 process.env.SAW_HOME = mkdtempSync(join(tmpdir(), "saw-home-"));
+// A real trail on the machine stays out of the suite (saw init, doctor and SessionStart
+// would run it); the trail tests clear this and put a fake trail on PATH.
+process.env.SAW_NO_TRAIL = "1";
 // Plan 01 acceptance 1: SAW_TEST_ORG=1 runs the whole suite with org.enabled = true in the
 // global layer (and no SAW_ROLE); it must pass unchanged.
 if (process.env.SAW_TEST_ORG === "1") {

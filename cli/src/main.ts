@@ -18,7 +18,7 @@ import { budgetHook, contextHook, routerNudge } from "./context";
 import { planModelWarning } from "./model-guard";
 import { applyBranch, branchSettings, currentBranch, fastForward, fastForwardOn, markWorktreeTask, planBranch } from "./branch";
 import { guardHook, readOnlyGuard, unreadableSettingsGuard } from "./guard";
-import { trailWarning } from "./trail";
+import { repairTrail, saveTrailState, TRAIL_INIT, TRAIL_INSTALL, trailMode, trailReady, trailSaving, trailSetupLine, trailState } from "./trail";
 import { sessionHook, UNITS } from "./sessions";
 import { recordReview, reviewApplies, reviewArgv, reviewBrief, writeChange, type ReviewSettings } from "./review-session";
 import { effectiveStyle, styleCheck, styleLine, TONES } from "./style";
@@ -177,6 +177,47 @@ function parseArgs(argv: string[]): Args {
     else args.positional.push(a);
   }
   return args;
+}
+
+// 9.2: saw init builds the trail index (trail init also wires Claude Code: .mcp.json,
+// hooks, .trail/). Never installs trail itself: that needs the owner's yes.
+function initTrail(cwd: string, dryRun: boolean): void {
+  const state = trailState(cwd, { checkFresh: false });
+  if (!state.installed) {
+    console.log(`trail: not installed. Ask the owner, then \`${TRAIL_INSTALL}\` and \`${TRAIL_INIT}\` here (saw init --no-trail skips this)`);
+    return;
+  }
+  if (state.indexed) {
+    console.log("trail: index present (graft/)");
+    return;
+  }
+  if (dryRun) {
+    console.log(`trail: would run \`${TRAIL_INIT}\``);
+    return;
+  }
+  const r = repairTrail(cwd, state);
+  console.log(r.ok ? `trail: ran \`${TRAIL_INIT}\`` : `trail: \`${TRAIL_INIT}\` failed: ${r.out.split("\n").slice(-1)[0]}`);
+  saveTrailState(cwd, trailState(cwd));
+}
+
+// 9.5: version, index presence and freshness; --fix builds or rebuilds the index. 9.8:
+// tokens per task with and without a trail call, from .saw/metrics.jsonl.
+function doctorTrail(cwd: string, config: Table, fix: boolean): string[] {
+  let state = trailState(cwd);
+  if (fix && state.installed && !trailReady(state)) {
+    const r = repairTrail(cwd, state);
+    if (r.ran) console.log(r.ok ? `fixed: ran \`${r.ran}\`` : `could not run \`${r.ran}\`: ${r.out.split("\n").slice(-1)[0]}`);
+    state = trailState(cwd);
+  }
+  saveTrailState(cwd, state);
+  const fresh = state.fresh === true ? "fresh" : state.fresh === false ? "stale" : "freshness unknown";
+  console.log(`trail: ${state.installed ? state.version ?? "installed" : "not installed"}${state.installed ? ` · ${state.indexed ? `index present, ${fresh}` : "no index"}` : ""}`);
+  const saving = trailSaving(readMetrics(cwd));
+  if (saving) console.log(`trail: ${saving}`);
+  const line = trailSetupLine(config, state);
+  if (!line) return [];
+  console.error(`problem: ${line}`);
+  return [`trail: ${line}`];
 }
 
 function printReport(report: InitReport, dryRun: boolean): void {
@@ -432,6 +473,7 @@ export function run(argv: string[], cwdArg?: string): number {
     const drift = checkVersions(PLUGIN_ROOT);
     for (const d of drift) console.error(`problem: version drift: ${d}`);
     problems.push(...drift);
+    if (isSawProject(cwd) && trailMode(resolved.config) === "hard") problems.push(...doctorTrail(cwd, resolved.config, args.flags.has("--fix")));
     const ok = problems.length === 0;
     console.log(ok ? "saw doctor: ok" : `saw doctor: ${problems.length} problem(s)`);
     return ok ? 0 : 1;
@@ -485,6 +527,7 @@ export function run(argv: string[], cwdArg?: string): number {
       console.log(`agents: add them to agents.enabled so saw agents check covers them: saw config set agents.enabled '${JSON.stringify(["claude", ...agents.filter((x) => x !== "claude")])}'`);
     }
     printReport(report, dryRun);
+    if (!args.flags.has("--no-trail") && trailMode(resolved.config) === "hard") initTrail(cwd, dryRun);
     if (!dryRun) {
       registerProject(cwd);
       const claude = join(cwd, "CLAUDE.md");
@@ -720,14 +763,12 @@ export function run(argv: string[], cwdArg?: string): number {
     }
     if (stopped) logEvent(cwd, resolved.config, "warn", "review.waived", "owner stopped the reviews from a prompt");
     const stopOut = stopped ? { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: `[saw reviews] ${stopped}` } } : undefined;
-    const missingTrail = trailWarning(resolved.config);
-    const trailOut = missingTrail ? { systemMessage: `saw: ${missingTrail}`, hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: `[saw trail] ${missingTrail}` } } : undefined;
     const auto = currentTask(cwd);
     if (auto?.provisional) logEvent(cwd, resolved.config, "info", "tier", `${auto.tier} / ${auto.playbook} (provisional, routing.auto)`, { tier: auto.tier, playbook: auto.playbook, provisional: true });
     if (nudge) logEvent(cwd, resolved.config, "info", "nudge", "no saw task open: pointed the agent at the router skill");
     const rec = recommendHook(cwd, resolved.config, input);
     if (rec) logEvent(cwd, resolved.config, "info", "recommend", "suggested MCP servers or skills for this prompt");
-    const outs = [stopOut, trailOut, nudge, contextHook(cwd, resolved.config, input), budget, rec].filter((o) => o !== undefined);
+    const outs = [stopOut, nudge, contextHook(cwd, resolved.config, input), budget, rec].filter((o) => o !== undefined);
     if (outs.length === 1) console.log(JSON.stringify(outs[0]));
     else if (outs.length > 1) {
       // One hook, one JSON object: join the nudges.
@@ -790,6 +831,15 @@ export function run(argv: string[], cwdArg?: string): number {
     // No [checks] commands: no task can be Verified. Said once, at the start of a session.
     const noChecks = isSawProject(cwd) && (source === undefined || source === "startup") ? noChecksWarning(resolved.config) : undefined;
     const noChecksLine = noChecks ? `saw: ${noChecks}` : undefined;
+    // Plan 14 WP9 (9.3): trail missing, unindexed or stale: ask once, before the task. The
+    // state is cached for the guard, which demotes hard mode to soft until trail is ready.
+    let trailLine: string | undefined;
+    if (isSawProject(cwd) && (source === undefined || source === "startup")) {
+      const state = trailState(cwd);
+      saveTrailState(cwd, state);
+      const line = trailSetupLine(resolved.config, state);
+      trailLine = line ? `saw: ${line}` : undefined;
+    }
     const unverifiedLine = unverified ? `saw: the last ${unverified.tier}/${unverified.playbook} task was closed ${unverified.label} (${unverified.at.slice(0, 16).replace("T", " ")}): ${unverified.reason}` : undefined;
     // Old or deprecated settings: once, at the start of a session.
     let migrateLine: string | undefined;
@@ -798,8 +848,8 @@ export function run(argv: string[], cwdArg?: string): number {
     } catch {
       // An unreadable settings file is doctor's business, not session-start's.
     }
-    const context = [(warning?.hookSpecificOutput as { additionalContext?: string } | undefined)?.additionalContext, about, hint, staleLine, unverifiedLine, noChecksLine, migrateLine, ...missing, unset].filter(Boolean).join("\n\n");
-    const systemMessage = [warning?.systemMessage, staleLine, unverifiedLine, noChecksLine, migrateLine, ...missing, unset].filter(Boolean).join("\n") || undefined;
+    const context = [(warning?.hookSpecificOutput as { additionalContext?: string } | undefined)?.additionalContext, about, hint, staleLine, unverifiedLine, noChecksLine, trailLine, migrateLine, ...missing, unset].filter(Boolean).join("\n\n");
+    const systemMessage = [warning?.systemMessage, staleLine, unverifiedLine, noChecksLine, trailLine, migrateLine, ...missing, unset].filter(Boolean).join("\n") || undefined;
     if (context || systemMessage) console.log(JSON.stringify({ systemMessage, hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } }));
     return 0;
   }
@@ -1185,6 +1235,19 @@ function taskCommand(cwd: string, config: Table, args: Args): number {
         const ff = fastForward(cwd);
         if (ff.moved) console.log(`branch: fast-forwarded ${ff.moved} commit(s)`);
         if (ff.problem) console.log(`branch: not up to date: ${ff.problem}`);
+      }
+      // 9.6: a stale trail index is rebuilt before the task reads any code.
+      if (trailMode(config) === "hard") {
+        const state = trailState(cwd);
+        if (state.installed && state.indexed && state.fresh === false) {
+          const r = repairTrail(cwd, state);
+          console.log(r.ok ? "trail: index was stale; rebuilt (trail build)" : `trail: index is stale and trail build failed: ${r.out.split("\n").slice(-1)[0]}`);
+          if (r.ok) state.fresh = true;
+        } else if (!trailReady(state)) {
+          const line = trailSetupLine(config, state);
+          if (line) console.log(`trail: ${line}`);
+        }
+        saveTrailState(cwd, state);
       }
       const bs = branchSettings(config, cwd);
       const plan = planBranch(bs, tier, currentBranch(cwd), args.values.branch, !!(config.features as Record<string, boolean>).worktrees, cwd);

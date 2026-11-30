@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type { Table } from "./defaults";
 import { readReviews } from "./review-session";
 import { checkResults, taskStatus, type Label, type Status, type Task } from "./task";
+import { trailRan } from "./trail";
 
 export interface TaskMetric {
   at: string;
@@ -19,6 +20,8 @@ export interface TaskMetric {
   duration_s: number;
   tokens?: number;
   tokens_source?: "flag" | "transcript";
+  // Plan 14 9.8: a trail call ran during the task (the guard's marker).
+  trail?: boolean;
 }
 
 // Sums usage on transcript entries at or after `since`. The transcript format
@@ -62,6 +65,7 @@ export function buildMetric(cwd: string, config: Table, task: Task, tokens?: num
     rework: fails.length,
     findings,
     duration_s: Math.max(0, Math.round((now.getTime() - Date.parse(task.started)) / 1000)),
+    trail: trailRan(cwd, task.started),
   };
   if (tokens !== undefined) {
     metric.tokens = tokens;
