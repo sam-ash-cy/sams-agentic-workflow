@@ -43,7 +43,7 @@ test("0.2: plain bun test from the repo root still isolates SAW_HOME", () => {
   const dir = mkdtempSync(join(tmpdir(), "saw-iso-"));
   const file = join(dir, "probe.test.ts");
   writeFileSync(file, 'import { test } from "bun:test";\ntest("probe", () => { console.log("SAW_HOME=" + process.env.SAW_HOME); });\n');
-  const env = { ...process.env };
+  const env = { ...process.env, SAW_TEST_VERBOSE: "1" }; // the probe prints SAW_HOME; setup.ts would silence it
   delete env.SAW_HOME;
   const r = spawnSync(process.execPath, ["test", file], { cwd: ROOT, env, encoding: "utf8", timeout: 60000 });
   const m = (r.stdout + r.stderr).match(/SAW_HOME=(\S+)/);
