@@ -49,7 +49,7 @@ import { formatHook, runCheck, TRUSTED_LAYERS } from "./run";
 import { checkMods, DEFAULT_MODS, listMods } from "./mods";
 import { addProject, deadProjects, inspectProject, listProjects, pruneProjects, registerProject, removeProject } from "./projects";
 import { verifyMode } from "./verify-guard";
-import { acceptanceLine, acceptanceProblem, addAcceptance, currentTask, endTask, gate, gitStatusHash, isSawProject, markUntaskedEdit, noteUnverifiedExit, noChecksWarning, pickTier, recordCheck, recordVerifiedTree, reclassifyTask, retierTask, reviewEvidence, statusProblems, setPhase, staleMessage, staleTask, startTask, storedTreeHash, storeTreeHash, takeUnverifiedExit, taskReport, writeStatusFile, taskStatus, taskSkills, taskSteps, type Status, editOpensProvisional, openProvisional } from "./task";
+import { withGitMemo, acceptanceLine, acceptanceProblem, addAcceptance, currentTask, endTask, gate, gitStatusHash, isSawProject, markUntaskedEdit, noteUnverifiedExit, noChecksWarning, pickTier, recordCheck, recordVerifiedTree, reclassifyTask, retierTask, reviewEvidence, statusProblems, setPhase, staleMessage, staleTask, startTask, storedTreeHash, storeTreeHash, takeUnverifiedExit, taskReport, writeStatusFile, taskStatus, taskSkills, taskSteps, type Status, editOpensProvisional, openProvisional } from "./task";
 import { routingMode } from "./routing-guard";
 import { subagentHook } from "./subagent";
 import { reviewerStarted, reviewerStopped, signedMode, signReview, stopReviewsFromPrompt, waiveReview } from "./signed-review";
@@ -1214,7 +1214,8 @@ function taskCommand(cwd: string, config: Table, args: Args): number {
       }
       return 0;
     }
-    if (sub === "end") {
+    // Closing reads the same git state several times (status, metric, verified tree): ask once.
+    if (sub === "end") return withGitMemo((): number => {
       const open = currentTask(cwd);
       if (!open) return fail(NO_TASK);
       const features = config.features as Record<string, boolean>;
@@ -1245,7 +1246,7 @@ function taskCommand(cwd: string, config: Table, args: Args): number {
       if (features.living_docs) for (const line of docsNudge(cwd, baseBranch(config))) console.log(line);
       endTask(cwd);
       return 0;
-    }
+    });
     const task = currentTask(cwd);
     if (!task) return fail(NO_TASK);
     if (sub === "retier" && name) {
