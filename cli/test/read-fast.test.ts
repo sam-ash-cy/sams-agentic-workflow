@@ -24,7 +24,7 @@ test("secrets, the signing key, .saw paths and other tools take the full guard",
 
 test("the guard hook entry still denies the signing key and exits quietly for a plain read", () => {
   const entry = join(import.meta.dir, "..", "..", "hooks", "run", "guard.ts");
-  const run = (payload: string): string => Bun.spawnSync(["bun", entry], { stdin: Buffer.from(payload), stdout: "pipe", stderr: "pipe", timeout: 20000 }).stdout.toString();
+  const run = (payload: string): string => Bun.spawnSync(["bun", entry], { env: { ...process.env }, stdin: Buffer.from(payload), stdout: "pipe", stderr: "pipe", timeout: 20000 }).stdout.toString();
   expect(run(p("Read", { file_path: KEY }))).toContain("deny");
   expect(run(p("Read", { file_path: "README.md" }))).toBe("");
 });
