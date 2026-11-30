@@ -1,0 +1,4 @@
+# Every `bun test` run, not only `bun run test`, gets the isolating preload: without it a
+# direct `bun test <file>` writes temp projects into the real ~/.saw/projects.json.
+[test]
+preload = ["./cli/test/setup.ts"]

@@ -39,12 +39,17 @@ test("names: lowercase, digits, hyphens and dots after a known type", () => {
 test("base detection: gh, then origin/HEAD, then main, then master", () => {
   const run = (answers: Record<string, { ok: boolean; out: string }>): Git => (args) => answers[args.join(" ")] ?? { ok: false, out: "" };
   const dir = mkdtempSync(join(tmpdir(), "saw-base-"));
-  expect(detectBase(dir, run({}), () => ({ ok: true, out: '{"defaultBranchRef":{"name":"trunk"}}' }))).toBe("trunk");
+  const remote = { remote: { ok: true, out: "origin" } };
+  expect(detectBase(dir, run(remote), () => ({ ok: true, out: '{"defaultBranchRef":{"name":"trunk"}}' }))).toBe("trunk");
+  // No remote: gh can't know the default branch and isn't started (slow, worst on Windows).
+  let asked = false;
+  expect(detectBase(dir, run({}), () => ((asked = true), { ok: true, out: '{"defaultBranchRef":{"name":"trunk"}}' }))).toBe("main");
+  expect(asked).toBe(false);
   expect(detectBase(dir, run({ "symbolic-ref --quiet --short refs/remotes/origin/HEAD": { ok: true, out: "origin/develop" } }), () => ({ ok: false, out: "" }))).toBe("develop");
   expect(detectBase(dir, run({ "rev-parse --verify --quiet refs/heads/master": { ok: true, out: "abc" } }), () => ({ ok: false, out: "" }))).toBe("master");
   expect(detectBase(dir, run({}), () => ({ ok: false, out: "" }))).toBe("main");
   // A name that isn't a safe ref is never used.
-  expect(detectBase(dir, run({}), () => ({ ok: true, out: '{"defaultBranchRef":{"name":"--upload-pack=x"}}' }))).toBe("main");
+  expect(detectBase(dir, run(remote), () => ({ ok: true, out: '{"defaultBranchRef":{"name":"--upload-pack=x"}}' }))).toBe("main");
 });
 
 test("auto sets branch.base and repo.protect.branch to auto; both resolve to the detected base", () => {
