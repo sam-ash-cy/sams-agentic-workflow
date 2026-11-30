@@ -128,7 +128,7 @@ Defaults are what a fresh `saw init` gives you. "Key" is the setting that contro
 
 ## Org kernel (2.0.0-beta.2)
 
-Roles, teams and processes as files, a business layer, and identity in the guard. Off by default; details: [COMMANDS.md](COMMANDS.md#org-keys-200-beta2).
+Roles, teams and processes as files, a business layer, and identity in the guard. A separate opt-in module (ADR 0005): source in `packages/org/`, plugin `saw-org`, released with saw. Off by default: `saw org enable` turns it on, `saw org disable` off. With it off, core loads no org code and the org commands say so. Details: [COMMANDS.md](COMMANDS.md#org-keys-200-beta2).
 
 | Feature | Default | Key | Needs |
 |---|---|---|---|
@@ -137,8 +137,10 @@ Roles, teams and processes as files, a business layer, and identity in the guard
 | `saw org lint`: schema check of every file, plus unreachable stages, unknown owners and ungated cycles in each process | manual | | |
 | Work items: each task records `task.process`, `task.role` and `task.team` | off | `org.enabled`, `org.default_process`, `org.default_team` | |
 | Business layer `~/.saw/businesses/<id>/business.toml`, between global and project, only for projects it lists | off (`""`) | `org.business` | |
-| Identity: `SAW_ROLE` applies a role's grants, which can only tighten the layers; an unknown role denies file changes | off (unset) | `SAW_ROLE` env | |
-| Built-in `solo` role and `sdlc-v1` process (`templates/org/`) | on | | |
+| Identity: `SAW_ROLE` applies a role's grants, which can only tighten the layers; an unknown role, or the org being off, denies file changes | off (unset) | `SAW_ROLE` env | `org.enabled` |
+| Built-in `solo` role and `sdlc-v1` process (`packages/org/templates/`) | on (with the org) | | |
+| `saw org enable \| disable [--scope ...]`: turn the org module on or off | off | `org.enabled` | |
+| `saw api task\|checks\|review\|guard\|handoff --json`: core state as JSON, the stable interface the org (or any tool) calls; `CORE_API_VERSION` 1 | manual | | |
 
 ## Mods
 
