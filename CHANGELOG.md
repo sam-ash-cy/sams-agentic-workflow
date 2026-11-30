@@ -2,6 +2,41 @@
 
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org); entries are generated from Conventional Commits by `saw release`.
 
+## [2.0.0-beta.2] - 2026-11-30
+
+### Features
+
+- org kernel (plan 01): role, team and process files, the business config layer between global and project, `saw org lint`, and `SAW_ROLE` identity in the guard (role grants only tighten; an unknown role fails closed). New commands: `saw role list|show|new`, `saw team list|show`, `saw process show`. `org.enabled` is off by default; tasks record process, role and team ([#93](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/93))
+- review loop: the Stop gate doesn't ask to rerun reviewers already running; `verify.max_review_rounds` defaults to 2 under `auto`; `saw task waive <review> --reason` is an owner-only, signed override ([#93](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/93))
+- low-risk lane: a docs-only diff (`verify.low_risk.paths`, minus `verify.low_risk.exclude`, sensitive and critical paths) owes `verify.low_risk.run` instead of its tier's checks; `saw task waive` accepts any check and counts toward Verified ([#95](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/95))
+- `saw doctor --fix` forgets registered projects whose folder is gone; plain `saw doctor` counts them
+
+### Fixes
+
+- `bin/saw` and `bin/saw.cmd` are committed executable, so `saw` runs from PATH; CI fails if they lose the exec bit
+- tests always run with a temporary `SAW_HOME` (root `bunfig.toml` preload), so a plain `bun test` no longer writes to the real projects registry
+- manifests say 2.0.0-beta.2 (they still said beta.1 after the org kernel merged)
+
+### Docs
+
+- one install route in the README: clone, `bin/` on PATH, bootstrap, then `/workflow-setup`; prerequisites listed (bun, git, claude, gh 2.94+, gitleaks, Trail optional)
+- [upgrade guide from 1.x to 2.0](docs/how-to/upgrade-v2.md)
+- plan 13: every step learns from its failures ([#94](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/94))
+
+## [2.0.0-beta.1] - 2026-11-29
+
+### Features
+
+- automation baseline (plan 00): `automation = auto | assisted | manual`, with `auto` the default. Tasks open from the prompt, reviews are signed by reviewer subagents at SubagentStop, branch names follow `<type>/<description>`, commit and push to feature branches without asking (never the base, never force), `.gitignore` hygiene, a PreCompact hook that keeps the task state, `saw migrate` for merged and deprecated settings, and a doctor warning when the installed plugin snapshot is stale. `assisted` keeps v1 behaviour; a committed `workflow.toml` can only tighten guardrails ([#92](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/92))
+
+### Fixes
+
+- `saw run` finds Git for Windows' `sh` when PATH has none, instead of falling back to cmd ([#92](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/92))
+
+### Docs
+
+- 2.0.0 org-kernel architecture, ADR 0001 and plans 01-11 ([#90](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/90)); automation-first audit, plan 00, plan 12 and ADR 0002 ([#91](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/91))
+
 ## [1.0.4] - 2026-11-11
 
 ### Features

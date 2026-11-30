@@ -84,6 +84,24 @@ export function removeProject(path: string, home = sawHome()): boolean {
   return true;
 }
 
+// Entries whose folder is gone (deleted repos, old temp dirs). saw doctor --fix drops them.
+const gone = (p: Project): boolean => {
+  try {
+    return !statSync(p.path).isDirectory();
+  } catch {
+    return true;
+  }
+};
+
+export const deadProjects = (home = sawHome()): Project[] => listProjects(home).filter(gone);
+
+export function pruneProjects(home = sawHome()): Project[] {
+  const list = listProjects(home);
+  const dead = list.filter(gone);
+  if (dead.length) save(list.filter((p) => !gone(p)), home);
+  return dead;
+}
+
 // The scan behind "add a project": is the folder there, is it a saw project, do its settings load.
 export function inspectProject(path: string): Inspection {
   const out: Inspection = { state: "ready", git: false, problems: [], warnings: [] };

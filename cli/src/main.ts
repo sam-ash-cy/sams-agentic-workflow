@@ -47,7 +47,7 @@ import { syncAdvisor, syncSkillDenies } from "./skills";
 import { applyPlan, gh, readState, repoName, repoPlan, type Gh } from "./repo";
 import { formatHook, runCheck, TRUSTED_LAYERS } from "./run";
 import { checkMods, DEFAULT_MODS, listMods } from "./mods";
-import { addProject, inspectProject, listProjects, registerProject, removeProject } from "./projects";
+import { addProject, deadProjects, inspectProject, listProjects, pruneProjects, registerProject, removeProject } from "./projects";
 import { verifyMode } from "./verify-guard";
 import { acceptanceLine, acceptanceProblem, addAcceptance, currentTask, endTask, gate, gitStatusHash, isSawProject, markUntaskedEdit, noteUnverifiedExit, noChecksWarning, pickTier, recordCheck, recordVerifiedTree, reclassifyTask, retierTask, reviewEvidence, statusProblems, setPhase, staleMessage, staleTask, startTask, storedTreeHash, storeTreeHash, takeUnverifiedExit, taskReport, writeStatusFile, taskStatus, taskSkills, taskSteps, type Status, editOpensProvisional, openProvisional } from "./task";
 import { routingMode } from "./routing-guard";
@@ -412,6 +412,11 @@ export function run(argv: string[], cwdArg?: string): number {
     if (args.flags.has("--fix")) {
       const added = ensureGitignore(cwd);
       if (added.length) console.log(`fixed: .gitignore (+ ${added.join(", ")})`);
+      const pruned = pruneProjects();
+      if (pruned.length) console.log(`fixed: forgot ${pruned.length} registered project(s) whose folder is gone`);
+    } else {
+      const dead = deadProjects().length;
+      if (dead) console.log(`note: ${dead} registered project(s) no longer exist; saw doctor --fix forgets them`);
     }
     const tracked = trackedSaw(cwd);
     if (tracked.length && args.flags.has("--fix") && args.flags.has("--untrack")) {
