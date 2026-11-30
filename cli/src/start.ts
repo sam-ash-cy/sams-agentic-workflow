@@ -251,7 +251,7 @@ export function fillAgentsCommands(cwd: string, pm: string | undefined): string[
   const filled: string[] = [];
   for (const [label, cmd] of lines) {
     if (!cmd) continue;
-    const blank = new RegExp(`^- ${label.replace(/[()/]/g, "\\$&")}:\\s*$`, "m");
+    const blank = new RegExp(`^- ${label.replace(/[\\()/]/g, "\\$&")}:\\s*$`, "m");
     if (!blank.test(agents)) continue;
     agents = agents.replace(blank, `- ${label}: \`${cmd}\``);
     filled.push(label);

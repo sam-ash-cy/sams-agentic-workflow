@@ -129,7 +129,7 @@ export function setItemStatus(cwd: string, slug: string, status: string): boolea
   const text = readFileSync(path, "utf8");
   // The slug ends at ":" or the line's end (list must not match list-v2), and an
   // example inside an HTML comment is never the item.
-  const re = new RegExp(`^(\\s*[-*]\\s+\\[)\\w+(\\]\\s+${slug.replace(/[.-]/g, "\\$&")})(?=:|\\s|$)`);
+  const re = new RegExp(`^(\\s*[-*]\\s+\\[)\\w+(\\]\\s+${slug.replace(/[\\.-]/g, "\\$&")})(?=:|\\s|$)`);
   let comment = false;
   const lines = text.split("\n");
   for (let i = 0; i < lines.length; i++) {
