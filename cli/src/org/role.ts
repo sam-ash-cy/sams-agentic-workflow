@@ -29,6 +29,8 @@ export interface Role {
   paths?: { write?: string[]; read?: string[] };
   autonomy?: Record<string, string>;
   budget?: { tokens_per_item?: number; usd_per_day?: number };
+  // The most of this role's agents running at once (plan 03). Unset: only org.max_concurrent.
+  max_concurrent?: number;
   body: string;
 }
 
@@ -36,7 +38,7 @@ export interface Role {
 // Code agent keys, accepted so a role file can double as an agent file.
 const STRING_KEYS = ["id", "title", "description", "team", "reports_to", "model"] as const;
 const LIST_KEYS = ["tools", "subscribes", "produces", "consumes"] as const;
-export const ROLE_KEYS = [...STRING_KEYS, "effort", "runner", ...LIST_KEYS, "connectors", "paths", "autonomy", "budget"] as const;
+export const ROLE_KEYS = [...STRING_KEYS, "effort", "runner", ...LIST_KEYS, "connectors", "paths", "autonomy", "budget", "max_concurrent"] as const;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isStringList = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string");
@@ -124,6 +126,10 @@ export function parseRole(text: string, fileId?: string): Role {
       if (typeof v !== "number" || !(v >= 0)) throw new Error(`budget.${k} must be a number, 0 or more`);
     }
     role.budget = data.budget as Role["budget"];
+  }
+  if (data.max_concurrent !== undefined) {
+    if (!Number.isInteger(data.max_concurrent) || (data.max_concurrent as number) < 1) throw new Error("max_concurrent must be a whole number, 1 or more");
+    role.max_concurrent = data.max_concurrent as number;
   }
   return role;
 }

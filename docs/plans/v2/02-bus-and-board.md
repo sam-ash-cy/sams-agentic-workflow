@@ -83,8 +83,9 @@ Changed: `events.ts`, `metrics.ts`, `main.ts`, `sanitize.ts` (redact message bod
 - `git` transport: two clones append to one thread, both messages survive after sync, in timestamp order.
 - External-origin messages cannot be written with `trust: internal`.
 
-## Open questions
+## Decisions (owner, 2026-11-29)
 
-- Is `saw-org` as an orphan branch acceptable, or should the bus live in a separate repo? Recommend the orphan branch; simplest for cloud runners. Needs its own ADR.
-- Retention: recommend pruning threads of `done` items after 90 days, configurable.
-- The `github` transport posts on your behalf. Confirm it is wanted in 2.0.0 or defer.
+- The `git` transport uses an orphan branch `saw-org` in the same repo, never `main`. Recorded in ADR 0003.
+- Retention: threads of `done` items are pruned after 90 days (`bus.retention_days = 90`, configurable; 0 turns pruning off).
+- The `github` transport ships in 2.0.0 behind `features.bus_github`, off by default, tested against a faked GitHub. Every post goes through `autonomy.actions`.
+- This plan sets the version to `2.0.0-beta.3`.

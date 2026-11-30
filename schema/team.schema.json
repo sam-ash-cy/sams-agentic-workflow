@@ -28,6 +28,10 @@
     },
     "process": {
       "type": "string"
+    },
+    "budget_usd": {
+      "type": "number",
+      "minimum": 0
     }
   }
 }

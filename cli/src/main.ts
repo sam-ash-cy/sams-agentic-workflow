@@ -59,6 +59,7 @@ import { applyProfile, parseProfiles } from "./profiles";
 import { aboutHook, aboutPaths, createAbout, type AboutScope } from "./about-me";
 import { catalog, changedFiles, figmaFallback, findSkills, installedNames, installSteps, isInstalled, missingSkillPlugins, offer, readState as readRecommendState, recommendHook, writeState } from "./recommend";
 import { ORG_USAGE, orgCommand } from "./org/commands";
+import { BUS_USAGE, busCommand } from "./org/bus-commands";
 
 // org.enabled: the work item a new task opens (plan 01), on org.default_process with the
 // solo role, for org.default_team when one is set.
@@ -76,6 +77,8 @@ const USAGE = `usage: saw <command>
   config unset <key> [--scope ...]
   explain <key>                      the value in every layer, which one won, and why one was ignored
 ${ORG_USAGE}
+${BUS_USAGE}
+  org tick | run [--ticks N] | stop | status   the dispatcher (plan 03): pick ready items, run each role's agent, show what runs and why
   profile list | show <name> | apply <name> [--dry-run]   merge a recommended profile (docs/COMMANDS.md) into the layers it names
   projects list | add <path> [--setup] | remove <path>   the projects saw knows about (~/.saw/projects.json); add scans the folder; remove only forgets it
   doctor [--hooks] [--no-plugin]    check settings, environment and the Claude Code plugin install (--hooks: time each plugin hook once, in ms)
@@ -151,6 +154,8 @@ interface Args {
 
 const VALUE_FLAGS = ["--runs", "--repo", "--pr", "--tier", "--playbook", "--note", "--plugin-dir", "--reviewed-by", "--type", "--tokens", "--case", "--agents", "--tone", "--max-words", "--unit", "--unit-id", "--port", "--report", "--pre", "--base", "--reason", "--since", "--workspace", "--port-from"];
 const PLUGIN_ROOT = join(import.meta.dir, "..", "..");
+// The org module's dispatcher CLI (plan 03), run as its own process: core never imports it.
+const ORG_DISPATCH_CLI = join(PLUGIN_ROOT, "packages", "org", "src", "cli.ts");
 
 function parseArgs(argv: string[]): Args {
   const args: Args = { positional: [], flags: new Set(), scope: "project", scoped: false, overrides: {}, values: {}, accepts: [] };
@@ -380,6 +385,14 @@ export function run(argv: string[], cwdArg?: string): number {
   }
   if (command === "role" || command === "team" || command === "process" || (command === "org" && sub === "lint")) {
     return orgCommand(command, sub, key, cwd, resolved.config);
+  }
+  if (command === "board" || command === "msg" || command === "bus") return busCommand(argv, cwd, resolved.config);
+  if (command === "org" && ["tick", "run", "stop", "status"].includes(sub ?? "")) {
+    // The dispatcher lives in the org module (packages/org, ADR 0005 layout): core runs
+    // its CLI as a separate process and never imports it.
+    const at = argv.indexOf(sub!);
+    const r = spawnSync(process.execPath, [ORG_DISPATCH_CLI, sub!, ...argv.slice(at + 1)], { cwd, input: JSON.stringify({ config: resolved.config, cwd }), stdio: ["pipe", "inherit", "inherit"] });
+    return r.status ?? 1;
   }
   if (command === "profile") {
     const profiles = parseProfiles(readFileSync(join(PLUGIN_ROOT, "docs", "COMMANDS.md"), "utf8"));

@@ -194,6 +194,10 @@
           "minimum": 0
         }
       }
+    },
+    "max_concurrent": {
+      "type": "integer",
+      "minimum": 1
     }
   }
 }

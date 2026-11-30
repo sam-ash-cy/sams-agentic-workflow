@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "saw bus message",
+  "type": "object",
+  "required": [
+    "id",
+    "ts",
+    "thread",
+    "from",
+    "to",
+    "type",
+    "trust",
+    "body",
+    "artifacts",
+    "needs_ack"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^msg_[0-9a-z]{6,40}$"
+    },
+    "ts": {
+      "type": "string"
+    },
+    "thread": {
+      "type": "string",
+      "pattern": "^thr_[0-9a-z_-]{1,64}$"
+    },
+    "item": {
+      "type": "string",
+      "pattern": "^(?:gol|epc|itm)_[0-9a-z]{6,40}$"
+    },
+    "from": {
+      "type": "string"
+    },
+    "to": {
+      "type": "string",
+      "pattern": "^(human|team:[a-z][a-z0-9-]*|topic:[a-z][a-z0-9-]*|[a-z][a-z0-9-]*)$"
+    },
+    "type": {
+      "enum": [
+        "request",
+        "reply",
+        "handoff",
+        "decision",
+        "review",
+        "escalation",
+        "status"
+      ]
+    },
+    "trust": {
+      "enum": [
+        "internal",
+        "external"
+      ]
+    },
+    "body": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 65536
+    },
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "needs_ack": {
+      "type": "boolean"
+    },
+    "architectural": {
+      "type": "boolean"
+    }
+  }
+}
