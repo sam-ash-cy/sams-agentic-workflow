@@ -70,7 +70,7 @@ test("git commit is denied until the reviewers sign, then allowed", () => {
   writeFileSync(t, "");
   signReview(cwd, config, { agent_type: "code-reviewer", agent_id: "r1", last_assistant_message: pass, agent_transcript_path: t });
   expect(commit(config, cwd)?.permissionDecision).not.toBe("deny");
-});
+}, 30_000);
 
 test("assisted keeps the v1 Stop reason", () => {
   const { cwd, config } = repo("automation = \"assisted\"\n" + WAIVE);

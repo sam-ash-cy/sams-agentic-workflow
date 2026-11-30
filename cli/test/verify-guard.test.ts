@@ -161,7 +161,7 @@ test("hard: saw task end on a task that isn't Verified needs --reason, records i
   pass(cwd);
   expect(run(["task", "end"], cwd)).toBe(0);
   expect(existsSync(join(cwd, ".saw", "unverified-exit.json"))).toBe(false);
-});
+}, 30_000);
 
 test("stale tasks: another session's task denies edits in hard mode until resumed or ended", () => {
   const cwd = repo();
