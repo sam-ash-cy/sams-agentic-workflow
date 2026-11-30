@@ -1,4 +1,4 @@
-// JSON Schemas for role frontmatter, team and process files (schema/*.schema.json),
+// JSON Schemas for role frontmatter, team and process files (packages/org/schema/*.schema.json),
 // built from the parsers' own key lists so they can't drift (org-kernel.test.ts).
 
 import { GATE, PROCESS_KEYS, STAGE_KEYS } from "./process";

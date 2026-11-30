@@ -60,6 +60,8 @@ Coding agents treat a typo and a payment migration the same way, say "done" befo
 
 **45+ features and 10 mods (`dashboard-pane` on by default), every one switchable globally, per project, or just for you.** See the [full feature list](docs/FEATURES.md).
 
+**One agent by default.** saw manages a single agent's project lifecycle. Running a team of agents (roles, teams, processes) is a separate opt-in module in this repo, `saw-org`, released with saw: `saw org enable` turns it on. With it off, none of its code loads. See [ADR 0005](docs/decisions/0005-core-lifecycle-org-module.md).
+
 ## Configure it your way
 
 Four layers, later ones win: built-in defaults → global (`~/.saw/config.toml`) → project (`workflow.toml`, committed) → local (`workflow.local.toml`, yours only).

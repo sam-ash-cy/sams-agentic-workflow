@@ -1,6 +1,6 @@
 // Team files (plan 01): teams/<id>.toml names member roles, a lead and a process.
 
-import { parseToml } from "../toml";
+import { parseToml } from "../../../cli/src/core-api";
 import { checkId, checkSize, unknownKeys } from "./role";
 
 export interface Team {
