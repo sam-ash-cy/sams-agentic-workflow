@@ -251,7 +251,7 @@ test("session-start tells the agent and user about a stale task and an unverifie
   startTask(cwd, "standard", "feature");
   setTaskSession(cwd, "s1");
   const start = (session_id: string) => {
-    const p = Bun.spawnSync(["bun", join(import.meta.dir, "..", "src", "main.ts"), "session-start"], { cwd, stdin: new TextEncoder().encode(JSON.stringify({ session_id, source: "startup" })), stdout: "pipe", stderr: "pipe" });
+    const p = Bun.spawnSync(["bun", join(import.meta.dir, "..", "src", "main.ts"), "session-start"], { cwd, env: { ...process.env }, stdin: new TextEncoder().encode(JSON.stringify({ session_id, source: "startup" })), stdout: "pipe", stderr: "pipe" });
     return p.stdout.toString();
   };
   expect(start("s1")).not.toContain("another session");
