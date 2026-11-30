@@ -6,6 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 process.env.SAW_HOME = mkdtempSync(join(tmpdir(), "saw-home-"));
+// A real trail on the machine stays out of the suite (saw init, doctor and SessionStart
+// would run it); the trail tests clear this and put a fake trail on PATH.
+process.env.SAW_NO_TRAIL = "1";
 // Bun.spawn and Bun.spawnSync without `env` pass the environment the runner started with,
 // not process.env as changed here, so every saw a test spawned wrote to the real registry
 // (plan 14 WP0.2). Default `env` to the live process.env; an explicit env still wins.

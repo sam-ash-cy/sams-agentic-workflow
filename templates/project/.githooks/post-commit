@@ -1,0 +1,7 @@
+#!/usr/bin/env sh
+# Installed by saw init --hooks (git config core.hooksPath .githooks).
+# Keeps the trail index fresh after each commit (plan 14 WP9), in the background so
+# the commit isn't held up. No index yet (no graft/): saw doctor --fix builds one.
+if command -v trail >/dev/null 2>&1 && [ -d graft ]; then
+  (trail build >/dev/null 2>&1 &)
+fi

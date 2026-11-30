@@ -9,6 +9,8 @@
 
 # sams-agentic-workflow
 
+#THIS WORKFLOW IS IN EARLY DEVELOPMENT. EXPECT ISSUES. I AM IN THE PROCESS OF A COMPLETE OVERHAUL. STAY TUNED.
+
 **Make your coding agent prove it's done.** A Claude Code plugin that sizes every task by risk, blocks "done" until real checks pass, and enforces your guardrails with hooks, not polite instructions.
 
 <p align="center"><img src="assets/demo.svg" alt="A task routed as standard, a force push blocked by the guard, then the gate holding 'done' until the test and code review pass" width="800"></p>

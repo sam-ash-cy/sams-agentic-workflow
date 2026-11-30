@@ -110,8 +110,10 @@ test("a signed review stays valid once the reviewed change is committed", () => 
   const git = (...a: string[]) => spawnSync("git", a, { cwd, encoding: "utf8", windowsHide: true });
   git("commit", "-q", "-am", "reviewed");
   expect(signedVerdict(cwd, task, "code_review")).toBe("pass");
-  // A change after the review still makes it stale.
-  writeFileSync(join(cwd, "a.ts"), "export const a = 3;\n");
+  // A change after the review still makes it stale. A different size on purpose: a
+  // same-size rewrite in the same second as the commit is "racily clean" to git's stat
+  // cache, so the tree hash missed it about 1 run in 3.
+  writeFileSync(join(cwd, "a.ts"), "export const a = 30;\n");
   expect(signedVerdict(cwd, task, "code_review")).toBe("stale");
 });
 

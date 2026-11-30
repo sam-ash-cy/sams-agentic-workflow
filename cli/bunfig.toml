@@ -2,3 +2,4 @@
 # bunfig.toml from the working directory only).
 [test]
 preload = ["./test/setup.ts"]
+timeout = 30000

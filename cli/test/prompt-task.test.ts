@@ -12,7 +12,7 @@ import { routerNudge } from "../src/context";
 import { guardHook } from "../src/guard";
 import { routingBash } from "../src/routing-guard";
 import { currentTask, reclassifyTask, startTask } from "../src/task";
-import { noteTrailCall, trailGuard, trailWarning } from "../src/trail";
+import { effectiveTrailMode, noteTrailCall, saveTrailState, trailGuard, trailSetupLine } from "../src/trail";
 
 let saved: string | undefined;
 beforeEach(() => {
@@ -147,21 +147,41 @@ test("D31: branch.fast_forward is on under auto, off under assisted", () => {
   expect(flatten(project("", "assisted").config)["branch.fast_forward"]).toBe(false);
 });
 
-test("D32: with trail missing, every prompt carries the fix", () => {
+const READY = { installed: true, graftOnly: false, indexed: true, fresh: true };
+
+test("9.3: the setup line names the fix for missing, unindexed and stale; nothing when ready", () => {
   const { config } = project();
   expect(flatten(config)["trail.mode"]).toBe("hard");
-  const missing = () => false;
-  const w = trailWarning(config, missing);
-  expect(w).toContain("bun add -g @trailhq/trail-code");
-  expect(w).toContain("PATH");
-  // Repeats: no once-per-session state.
-  expect(trailWarning(config, missing)).toBe(w);
-  expect(trailWarning(config, () => true)).toBeUndefined();
-  expect(trailWarning(project("", "assisted").config, missing)).toBeUndefined();
+  const missing = trailSetupLine(config, { installed: false, graftOnly: true, indexed: false });
+  expect(missing).toContain("bun add -g @trailhq/trail-code");
+  expect(missing).toContain("graft is installed");
+  expect(missing).toContain("Before starting the task");
+  expect(trailSetupLine(config, { ...READY, indexed: false, fresh: undefined })).toContain("trail init --agents claude");
+  expect(trailSetupLine(config, { ...READY, fresh: false })).toContain("trail build");
+  expect(trailSetupLine(config, READY)).toBeUndefined();
+  // Assisted (trail.mode soft): never nags.
+  expect(trailSetupLine(project("", "assisted").config, { installed: false, graftOnly: false, indexed: false })).toBeUndefined();
+});
+
+test("9.4: hard mode is soft until trail is installed and its index is fresh", () => {
+  const { cwd, config } = project('[features]\ntrail = true\n');
+  startTask(cwd, "standard", "feature");
+  const rg = { tool_name: "Bash", tool_input: { command: "rg tierFloor" } };
+  // No state seen yet, missing, unindexed, stale, or unknown freshness: grep is allowed.
+  expect(trailGuard(config, rg, cwd)).toBeUndefined();
+  for (const s of [{ ...READY, installed: false }, { ...READY, indexed: false }, { ...READY, fresh: false }, { ...READY, fresh: undefined }]) {
+    saveTrailState(cwd, s);
+    expect(effectiveTrailMode(config, cwd)).toBe("soft");
+    expect(trailGuard(config, rg, cwd)).toBeUndefined();
+  }
+  saveTrailState(cwd, READY);
+  expect(effectiveTrailMode(config, cwd)).toBe("hard");
+  expect(trailGuard(config, rg, cwd)?.decision).toBe("deny");
 });
 
 test("D32: raw grep on source is denied until a trail call has run in the task", () => {
   const { cwd, config } = project('[features]\ntrail = true\n');
+  saveTrailState(cwd, READY);
   startTask(cwd, "standard", "feature");
   for (const cmd of ["grep -rn tierFloor cli/src", "rg tierFloor", "cat cli/src/task.ts", "sed -n 1,40p cli/src/task.ts", "head -50 src/app.py"]) {
     expect(trailGuard(config, { tool_name: "Bash", tool_input: { command: cmd } }, cwd)?.decision).toBe("deny");
