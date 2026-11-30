@@ -2,7 +2,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import type { Table } from "../defaults";
+import type { Table } from "../../../cli/src/core-api";
 import { validateProcess } from "./process";
 import { ID, roleTemplate } from "./role";
 import { escapes } from "./identity";

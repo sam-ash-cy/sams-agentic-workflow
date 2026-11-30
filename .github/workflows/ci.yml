@@ -58,7 +58,7 @@ jobs:
         with:
           bun-version: 1.3.11
       - run: bun run test
-      - run: bun cli/src/main.ts doctor --set features.trail=false
+      - run: bun cli/src/main.ts doctor --set trail.mode=soft
       - run: bun cli/src/main.ts deps verify
       - run: bun cli/src/main.ts mods check
       # Release sanitisation: no secrets, home paths or emails in published files.

@@ -6,18 +6,20 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { flatten, resolve } from "../src/config";
-import { DEFAULTS, DESCRIPTIONS } from "../src/defaults";
-import { guardHook } from "../src/guard";
-import { run } from "../src/main";
-import { effectiveConfig, intersectLevel, ROLE_LEVELS } from "../src/org/identity";
-import { parseProcess, validateProcess } from "../src/org/process";
-import { parseRole } from "../src/org/role";
-import { loadOrg, loadProcesses, loadRoles, orgScopes } from "../src/org/scope";
-import { processSchema, roleSchema, teamSchema } from "../src/org/schemas";
-import { parseTeam } from "../src/org/team";
+import { flatten, resolve } from "../../../cli/src/config";
+import { DEFAULTS, DESCRIPTIONS } from "../../../cli/src/defaults";
+import { guardHook } from "../../../cli/src/guard";
+import { run } from "../../../cli/src/main";
+import { orgCommand } from "../src/commands";
+import { effectiveConfig, intersectLevel, ROLE_LEVELS } from "../src/identity";
+import { parseProcess, validateProcess } from "../src/process";
+import { parseRole } from "../src/role";
+import { loadOrg, loadProcesses, loadRoles, orgScopes } from "../src/scope";
+import { processSchema, roleSchema, teamSchema } from "../src/schemas";
+import { parseTeam } from "../src/team";
 
-const ROOT = join(import.meta.dir, "..", "..");
+// The repo root; this file lives in packages/org/test (ADR 0005).
+const ROOT = join(import.meta.dir, "..", "..", "..");
 
 let savedRole: string | undefined;
 beforeEach(() => {
@@ -47,7 +49,8 @@ function project(workflow = "", local = "") {
   const cwd = tmp("proj");
   const paths = { global: join(home, "config.toml"), project: join(cwd, "workflow.toml"), local: join(cwd, "workflow.local.toml") };
   put(paths.global, "");
-  put(paths.project, workflow);
+  // The org module is opt-in (ADR 0005); these tests exercise it, so it's on unless a test sets [org].
+  put(paths.project, workflow.includes("[org]") ? workflow : `[org]\nenabled = true\n${workflow}`);
   put(paths.local, local);
   return { home, cwd, paths, config: () => resolve(cwd, {}, paths).config };
 }
@@ -338,10 +341,10 @@ test("a roles/teams/processes entry that isn't a folder or file fails closed, no
 });
 
 test("org file reads and saw role new don't check a path and then use it (CodeQL TOCTOU)", () => {
-  const scope = readFileSync(join(ROOT, "cli", "src", "org", "scope.ts"), "utf8");
+  const scope = readFileSync(join(ROOT, "packages", "org", "src", "scope.ts"), "utf8");
   expect(scope).toContain("fstatSync(fd)");
   expect(scope).not.toMatch(/statSync\(f\.path\)/);
-  const commands = readFileSync(join(ROOT, "cli", "src", "org", "commands.ts"), "utf8");
+  const commands = readFileSync(join(ROOT, "packages", "org", "src", "commands.ts"), "utf8");
   expect(commands).toContain('flag: "wx"');
   // Behaviour: saw role new still refuses an existing file.
   const p = project();
@@ -432,7 +435,10 @@ function cli(cwd: string, home: string, argv: string[]): { code: number; out: st
   console.log = (s: string) => lines.push(String(s));
   console.error = (s: string) => lines.push(String(s));
   try {
-    return { code: run(argv, cwd), out: lines.join("\n") };
+    // Called in-process: saw core forwards these commands to the org's own process
+    // (cli/test/org-boundary.test.ts covers the forwarding), which a console capture can't see.
+    const [command, sub, key] = argv;
+    return { code: orgCommand(command!, sub, key, cwd, resolve(cwd).config), out: lines.join("\n") };
   } finally {
     console.log = log;
     console.error = err;
@@ -497,7 +503,7 @@ test("[org] keys exist with safe defaults and descriptions", () => {
 
 test("the committed role, team and process schemas match the parsers", () => {
   for (const [file, gen] of [["role", roleSchema], ["team", teamSchema], ["process", processSchema]] as const) {
-    const path = join(ROOT, "schema", `${file}.schema.json`);
+    const path = join(ROOT, "packages", "org", "schema", `${file}.schema.json`);
     expect(existsSync(path)).toBe(true);
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(gen());
   }

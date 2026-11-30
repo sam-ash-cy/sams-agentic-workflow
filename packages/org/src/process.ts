@@ -2,7 +2,7 @@
 // validateProcess checks the graph (every stage reachable, every owner a known role,
 // every next a known stage, and no cycle that could loop without a gate).
 
-import { parseToml } from "../toml";
+import { parseToml } from "../../../cli/src/core-api";
 import { checkId, checkSize, ID, unknownKeys } from "./role";
 
 export interface Stage {

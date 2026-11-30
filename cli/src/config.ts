@@ -8,7 +8,7 @@ import { branchSettings } from "./branch";
 import { DEFAULTS, ENUMS, type Table, type Value } from "./defaults";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { readIfExists } from "./fs";
-import { ID } from "./org/role";
+import { ID } from "./org-gate";
 import { patchToml, readToml, stringifyToml } from "./toml";
 
 export type Layer = "default" | "global" | "business" | "project" | "local" | "override" | `enforcement=${string}` | `automation=${string}`;

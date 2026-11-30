@@ -6,8 +6,8 @@
 import { closeSync, constants, existsSync, fstatSync, openSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { businessFor } from "../config";
-import type { Table } from "../defaults";
+import { businessFor } from "../../../cli/src/core-api";
+import type { Table } from "../../../cli/src/core-api";
 import { parseProcess, type Process } from "./process";
 import { ID, MAX_BYTES, parseRole, type Role } from "./role";
 import { parseTeam, type Team } from "./team";
@@ -40,7 +40,7 @@ export interface Org {
 }
 
 const PLUGIN_ROOT = join(import.meta.dir, "..", "..", "..");
-export const BUILTIN_DIR = join(PLUGIN_ROOT, "templates", "org");
+export const BUILTIN_DIR = join(PLUGIN_ROOT, "packages", "org", "templates");
 
 const defaultHome = (): string => process.env.SAW_HOME ?? join(homedir(), ".saw");
 

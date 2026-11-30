@@ -14,7 +14,7 @@ import { trailGuard } from "./trail";
 import { isWaiveCommand, reviewerGuard } from "./signed-review";
 import { verifyBlock } from "./verify-guard";
 import { REVIEW_KEY } from "./review-session";
-import { identity } from "./org/identity";
+import { identity } from "./org-gate";
 
 type Decision = "deny" | "ask";
 type Verdict = { decision: Decision; reason: string } | undefined;
