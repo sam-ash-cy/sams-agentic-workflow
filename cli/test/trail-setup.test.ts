@@ -6,24 +6,30 @@ import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { readTrailState, trailSaving } from "../src/trail";
 
 const MAIN = join(import.meta.dir, "..", "src", "main.ts");
 
+// The fake is a Bun script behind a per-platform launcher (sh, or .cmd on Windows), so
+// the same logic runs on every CI runner.
 function fakeTrail(): { bin: string; log: string } {
   const bin = mkdtempSync(join(tmpdir(), "saw-trail-bin-"));
   const log = join(bin, "calls.log");
-  writeFileSync(join(bin, "trail"), `#!/bin/sh
-echo "$*" >> "${log}"
-case "$1 $2" in
-  "--version "*) echo "trail 1.2.3" ;;
-  "init --agents") mkdir -p graft ;;
-  "build --check") [ "\${FAKE_FRESH:-1}" = 1 ] || exit 1 ;;
-  "build "*) : ;;
-esac
+  const script = join(bin, "fake.js");
+  writeFileSync(script, `const fs = require("node:fs");
+const a = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(log)}, a.join(" ") + "\\n");
+const k = a.slice(0, 2).join(" ");
+if (a[0] === "--version") console.log("trail 1.2.3");
+else if (k === "init --agents") fs.mkdirSync("graft", { recursive: true });
+else if (k === "build --check" && (process.env.FAKE_FRESH ?? "1") !== "1") process.exit(1);
 `);
-  chmodSync(join(bin, "trail"), 0o755);
+  if (process.platform === "win32") writeFileSync(join(bin, "trail.cmd"), `@echo off\r\n"${process.execPath}" "${script}" %*\r\n`);
+  else {
+    writeFileSync(join(bin, "trail"), `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`);
+    chmodSync(join(bin, "trail"), 0o755);
+  }
   return { bin, log };
 }
 
@@ -39,13 +45,17 @@ function saw(cwd: string, args: string[], env: Record<string, string> = {}, stdi
   // The v2 default (auto: trail.mode = "hard"), not the preload's v1 "assisted".
   delete e.SAW_NO_TRAIL;
   delete e.SAW_AUTOMATION;
-  const r = spawnSync("bun", [MAIN, ...args], { cwd, env: e, input: stdin, encoding: "utf8", timeout: 60_000 });
+  // Windows spells it Path; with both keys set the child may see the inherited one.
+  if (env.PATH) delete e.Path;
+  const r = spawnSync(process.execPath, [MAIN, ...args], { cwd, env: e, input: stdin, encoding: "utf8", timeout: 60_000 });
   return { code: r.status, out: `${r.stdout}${r.stderr}` };
 }
 
 const calls = (log: string): string[] => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
-const withTrail = (bin: string): Record<string, string> => ({ PATH: `${bin}:${process.env.PATH}` });
-const NO_TRAIL = { PATH: "/usr/bin:/bin:" + join(process.execPath, "..") };
+const withTrail = (bin: string): Record<string, string> => ({ PATH: `${bin}${delimiter}${process.env.PATH}` });
+// git and bun, nothing else: no trail (or graft) on PATH.
+const gitDir = (): string => dirname((spawnSync(process.platform === "win32" ? "where" : "which", ["git"], { encoding: "utf8" }).stdout ?? "").trim().split(/\r?\n/)[0] ?? "");
+const NO_TRAIL = { PATH: [dirname(process.execPath), gitDir()].join(delimiter) };
 
 test("9.2: saw init runs trail init when trail is installed and there's no index", () => {
   const { bin, log } = fakeTrail();

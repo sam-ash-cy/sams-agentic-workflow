@@ -22,7 +22,9 @@ export const TRAIL_INIT = "trail init --agents claude";
 // the index has drifted from the code. (`trail check` is a different command: learnings.)
 export type TrailExec = (args: string[], cwd: string, timeoutMs?: number) => { code: number | null; out: string };
 export const execTrail: TrailExec = (args, cwd, timeoutMs = 120_000) => {
-  const r = spawnSync("trail", args, { cwd, encoding: "utf8", timeout: timeoutMs });
+  // Windows: a trail.cmd shim only runs through the shell. The arguments are saw's own
+  // constants (never user input), so the shell adds no injection path.
+  const r = spawnSync("trail", args, { cwd, encoding: "utf8", timeout: timeoutMs, shell: process.platform === "win32" });
   return { code: r.error ? null : r.status, out: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() };
 };
 
