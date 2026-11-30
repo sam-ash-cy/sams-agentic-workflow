@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { addProject, inspectProject, listProjects, projectsFile, registerProject, removeProject } from "../src/projects";
+import { addProject, inspectProject, listProjects, projectsFile, registerProject, removeProject, sawHome } from "../src/projects";
 
 const tmp = (): string => mkdtempSync(join(tmpdir(), "saw-proj-"));
 function project(toml?: string): string {
@@ -11,6 +11,13 @@ function project(toml?: string): string {
   if (toml !== undefined) writeFileSync(join(dir, "workflow.toml"), toml);
   return dir;
 }
+
+// Tests call saw init and task start, which register their temp dirs. Without the
+// bunfig.toml preload those land in the owner's real ~/.saw/projects.json.
+test("tests never use the real saw home", () => {
+  expect(sawHome()).not.toBe(join(homedir(), ".saw"));
+  expect(sawHome().startsWith(tmpdir())).toBe(true);
+});
 
 describe("registry", () => {
   test("register is idempotent and keeps the first added date", () => {
