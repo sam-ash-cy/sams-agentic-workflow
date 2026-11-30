@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { addProject, inspectProject, listProjects, projectsFile, registerProject, removeProject, sawHome } from "../src/projects";
+import { addProject, deadProjects, inspectProject, listProjects, projectsFile, pruneProjects, registerProject, removeProject, sawHome } from "../src/projects";
+import { run } from "../src/main";
 
 const tmp = (): string => mkdtempSync(join(tmpdir(), "saw-proj-"));
 function project(toml?: string): string {
@@ -80,4 +81,48 @@ describe("inspectProject", () => {
   test("missing", () => {
     expect(inspectProject(join(tmp(), "gone")).state).toBe("missing");
   });
+});
+
+// Plan 14 WP0.2: entries whose folder is gone (old test temp dirs, deleted repos).
+describe("prune", () => {
+  test("prune forgets only entries whose folder is gone", () => {
+    const home = tmp();
+    const kept = project("");
+    const gone = project("");
+    registerProject(kept, home);
+    registerProject(gone, home);
+    rmSync(gone, { recursive: true });
+    expect(deadProjects(home).map((p) => p.path)).toEqual([listProjects(home)[1]!.path]);
+    expect(pruneProjects(home)).toHaveLength(1);
+    expect(listProjects(home)).toHaveLength(1);
+    expect(pruneProjects(home)).toEqual([]);
+  });
+
+  test("saw doctor --fix prunes the registry under SAW_HOME; plain doctor leaves it", () => {
+    const home = process.env.SAW_HOME!;
+    const gone = project("");
+    registerProject(gone, home);
+    rmSync(gone, { recursive: true });
+    const before = listProjects(home).length;
+    run(["doctor", "--no-plugin"], tmp());
+    expect(listProjects(home)).toHaveLength(before);
+    run(["doctor", "--fix", "--no-plugin"], tmp());
+    expect(deadProjects(home)).toEqual([]);
+  });
+});
+
+test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("prune keeps a project it cannot reach (EACCES), as on an unmounted drive", () => {
+  const home = tmp();
+  const parent = tmp();
+  const inner = join(parent, "repo");
+  mkdirSync(inner);
+  registerProject(inner, home);
+  chmodSync(parent, 0o000);
+  try {
+    expect(deadProjects(home)).toEqual([]);
+    expect(pruneProjects(home)).toEqual([]);
+    expect(listProjects(home)).toHaveLength(1);
+  } finally {
+    chmodSync(parent, 0o755);
+  }
 });
