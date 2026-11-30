@@ -33,8 +33,8 @@ jobs:
       - name: bin/saw and bin/saw.cmd are mode 100755 in git
         shell: bash
         run: |
-          bad=$(git ls-files -s bin/saw bin/saw.cmd | awk '$1 != "100755" {print $4}')
-          if [[ -n "$bad" ]]; then echo "::error::not executable in git: $bad. Run: git update-index --chmod=+x $bad"; exit 1; fi
+          ok=$(git ls-files -s bin/saw bin/saw.cmd | awk '$1 == "100755"' | wc -l)
+          if [[ "$ok" -ne 2 ]]; then echo "::error::bin/saw and bin/saw.cmd must both be tracked with mode 100755 (found $ok). Run: git update-index --chmod=+x bin/saw bin/saw.cmd"; exit 1; fi
           echo "exec bit ok"
   actionlint:
     runs-on: ubuntu-latest

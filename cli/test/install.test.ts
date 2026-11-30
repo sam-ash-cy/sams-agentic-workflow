@@ -2,7 +2,7 @@
 // real saw home (they once left 32 temp dirs in the user's projects.json).
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -26,6 +26,15 @@ test("0.2: the shared setup points SAW_HOME at a temp dir, never the real one", 
 test("0.2: a saw spawned with Bun.spawnSync and no env inherits the temp SAW_HOME", () => {
   const r = Bun.spawnSync([process.execPath, "-e", "console.log(process.env.SAW_HOME ?? '')"], { stdout: "pipe" });
   expect(r.stdout.toString().trim()).toBe(process.env.SAW_HOME!);
+});
+
+// setup.ts only patches Bun.spawn/spawnSync; Bun's `$` shell would still pass the runner's
+// original env (no temp SAW_HOME) to a spawned saw.
+test("0.2: no test or source file imports Bun's $ shell", () => {
+  const offenders = [...new Bun.Glob("cli/{src,test}/**/*.ts").scanSync(ROOT)].filter((f) =>
+    /import\s*\{[^}]*\$[^}]*\}\s*from\s*["']bun["']/.test(readFileSync(join(ROOT, f), "utf8")),
+  );
+  expect(offenders).toEqual([]);
 });
 
 // A plain `bun test <file>` (no --preload flag) is how agents run one file; bunfig.toml must
