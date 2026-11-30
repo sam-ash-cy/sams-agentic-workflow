@@ -1,4 +1,4 @@
-// Preloaded by `bun run test` (package.json): point the global layer at an empty dir, so the
+// Preloaded by every `bun test` (bunfig.toml at the repo root and in cli/): point the global layer at an empty dir, so the
 // tests (and every saw they spawn) never read the real ~/.saw/config.toml.
 
 import { mkdtempSync, writeFileSync } from "node:fs";

@@ -1,4 +1,4 @@
-# Any `bun test` run from the repo root loads the shared setup, so no test touches the
-# real saw home, even without `bun run test` (plan 14 WP0.2).
+# Every `bun test` run, not only `bun run test`, gets the isolating preload: without it a
+# direct `bun test <file>` writes temp projects into the real ~/.saw/projects.json.
 [test]
 preload = ["./cli/test/setup.ts"]

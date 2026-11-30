@@ -52,7 +52,7 @@ test("readEvents skips malformed lines", () => {
 test("saw task start, guard and gate write events", () => {
   const { dir } = project();
   const saw = (argv: string[], stdin = ""): void => {
-    Bun.spawnSync(["bun", MAIN, ...argv], { cwd: dir, stdin: Buffer.from(stdin), stdout: "pipe", stderr: "pipe" });
+    Bun.spawnSync(["bun", MAIN, ...argv], { cwd: dir, env: { ...process.env }, stdin: Buffer.from(stdin), stdout: "pipe", stderr: "pipe" });
   };
   saw(["task", "start", "--tier", "standard", "--playbook", "feature"]);
   saw(["guard"], JSON.stringify({ tool_name: "Bash", tool_input: { command: "git push --force origin main" } }));
