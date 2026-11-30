@@ -1,13 +1,20 @@
 // Preloaded by every `bun test` (bunfig.toml at the repo root and in cli/): point the global layer at an empty dir, so the
 // tests (and every saw they spawn) never read the real ~/.saw/config.toml.
-// Bun.spawn* without an `env` option passes the environment saw started with, not this
-// change: a test that spawns saw must pass `env: { ...process.env }`.
 
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 process.env.SAW_HOME = mkdtempSync(join(tmpdir(), "saw-home-"));
+// Bun.spawn and Bun.spawnSync without `env` pass the environment the runner started with,
+// not process.env as changed here, so every saw a test spawned wrote to the real registry
+// (plan 14 WP0.2). Default `env` to the live process.env; an explicit env still wins.
+for (const name of ["spawn", "spawnSync"] as const) {
+  const original = Bun[name] as (...a: unknown[]) => unknown;
+  const withEnv = (o: { env?: unknown } | undefined) => ({ ...o, env: o?.env ?? process.env });
+  (Bun as unknown as Record<string, unknown>)[name] = (cmd: unknown, opts?: { env?: unknown }) =>
+    Array.isArray(cmd) ? original(cmd, withEnv(opts)) : original(withEnv(cmd as { env?: unknown }));
+}
 // Plan 01 acceptance 1: SAW_TEST_ORG=1 runs the whole suite with org.enabled = true in the
 // global layer (and no SAW_ROLE); it must pass unchanged.
 if (process.env.SAW_TEST_ORG === "1") {

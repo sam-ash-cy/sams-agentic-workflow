@@ -491,7 +491,7 @@ const allowUnconfigured = (config: Table): string[] => {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 };
 
-export function taskStatus(cwd: string, config: Table, task: Task): Status {
+function taskStatusOnce(cwd: string, config: Table, task: Task): Status {
   const results = checksSince(cwd, task.from);
   const commands = (config.checks ?? {}) as Record<string, string>;
   const allowed = allowUnconfigured(config);
@@ -551,6 +551,8 @@ export function taskStatus(cwd: string, config: Table, task: Task): Status {
   else if (status.capped?.length) status.label = "Partially verified";
   return status;
 }
+
+export const taskStatus = (cwd: string, config: Table, task: Task): Status => withGitMemo(() => taskStatusOnce(cwd, config, task));
 
 // The trivial tier's mechanical checks (what every task owes) with no command and
 // not waived by verify.allow_unconfigured: no task can be Verified until they're set.
@@ -718,10 +720,32 @@ export function storeTreeHash(cwd: string, sessionId: string, tree: string): voi
 const TREE_CHANGED = "The working tree changed since the session started (a shell write, build output or an edit made outside the agent), but no saw task is open. ";
 const UNTASKED = "Files were edited but no saw task is open, so nothing was verified. Use the router skill to classify the work, run `saw task start --tier <t> --playbook <p>` (or `saw task adhoc` for a one-off edit), then run its checks.";
 
-function git(cwd: string, args: string[]): string | undefined {
-  const p = spawnSync("git", args, { cwd, encoding: "utf8", windowsHide: true, timeout: 15000 });
-  return p.status === 0 ? p.stdout.trim() : undefined;
+// One guard or gate decision asks git the same read-only questions several times (the
+// task diff for the floor, the low-risk lane and the review check). Each spawn costs
+// 100-200 ms on Windows, so within withGitMemo the answers are reused. The scope is
+// one decision: nothing in it changes the working tree, and the next call asks again.
+let memo: Map<string, string | undefined> | undefined;
+export function withGitMemo<T>(fn: () => T): T {
+  if (memo) return fn();
+  memo = new Map();
+  try {
+    return fn();
+  } finally {
+    memo = undefined;
+  }
 }
+
+// Raw stdout (NUL-separated output must keep its edges), or undefined when git fails.
+function gitRaw(cwd: string, args: string[]): string | undefined {
+  const key = `${resolve(cwd)}\0${args.join("\0")}`;
+  if (memo?.has(key)) return memo.get(key);
+  const p = spawnSync("git", args, { cwd, encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024, timeout: 15000 });
+  const out = p.status === 0 ? p.stdout : undefined;
+  memo?.set(key, out);
+  return out;
+}
+
+const git = (cwd: string, args: string[]): string | undefined => gitRaw(cwd, args)?.trim();
 
 // A .git entry in cwd or an ancestor: cheaper than letting git fail on every gate call.
 function insideRepo(cwd: string): boolean {
@@ -782,17 +806,13 @@ function dirtyBaseline(cwd: string): Record<string, string> | undefined {
 export function treeFingerprint(cwd: string): Record<string, string> | undefined {
   const top = repoTop(cwd);
   if (!top) return undefined;
-  const list = (args: string[]): string[] | undefined => {
-    const p = spawnSync("git", args, { cwd: top, encoding: "utf8", windowsHide: true, maxBuffer: 64 * 1024 * 1024, timeout: 15000 });
-    return p.status === 0 ? p.stdout.split("\0").filter(Boolean) : undefined;
-  };
-  const head = git(cwd, ["rev-parse", "--verify", "-q", "HEAD"]);
-  // No commit yet: everything in the index is new.
-  const tracked = head ? list(["diff", "--name-only", "-z", "--no-renames", "HEAD"]) : list(["ls-files", "-z"]);
-  const untracked = list(["ls-files", "-z", "--others", "--exclude-standard"]);
-  if (!tracked || !untracked) return undefined;
+  // One status call lists changes against HEAD (staged or not; with no commit yet, the
+  // whole index) and untracked files: it was three git spawns, costly on Windows.
+  // Entries are "XY <path>" (no rename pairs with --no-renames); paths are from the top.
+  const raw = gitRaw(top, ["--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames"]);
+  if (raw === undefined) return undefined;
   const out: Record<string, string> = {};
-  for (const path of new Set([...tracked, ...untracked])) {
+  for (const path of new Set(raw.split("\0").filter(Boolean).map((e) => e.slice(3)))) {
     if (/(^|\/)\.saw\//.test(path)) continue;
     out[path] = contentHash(join(top, path));
   }
@@ -934,7 +954,7 @@ export function reclassifyTask(cwd: string, config: Table, tier: string, playboo
 }
 
 // Stop hook: returns the JSON to print, or undefined to allow the stop.
-export function gate(
+function gateOnce(
   cwd: string,
   config: Table,
   hookInput: { stop_hook_active?: boolean; transcript_path?: string; session_id?: string },
@@ -998,6 +1018,8 @@ export function gate(
     reason: `${task.tier} task is ${s.label} (${statusProblems(s)}).${debug} Run each with \`saw run <check>\`, or \`saw task record <check> pass|fail --note "..."\` for reviews. If a check can't run here, report it as Not verified and run \`saw task end --reason "<why>"\`.`,
   };
 }
+
+export const gate = (...a: Parameters<typeof gateOnce>): ReturnType<typeof gateOnce> => withGitMemo(() => gateOnce(...a));
 
 export function repeatedFailures(cwd: string, task: Task): string[] {
   const counts = new Map<string, number>();
