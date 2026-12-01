@@ -187,7 +187,7 @@ test("escalation routes up reports_to, ending at the human inbox", () => {
 
 test("saw msg CLI: send, inbox, ack, thread and the export redaction", () => {
   const { dir } = project();
-  expect(run(["msg", "send", "--from", "lead", "--to", "implementer", "--type", "request", "--body", "see C:\\Users\\alice\\notes.txt"], dir)).toBe(0);
+  expect(run(["msg", "send", "--from", "lead", "--to", "implementer", "--type", "request", "--body", "see C:\\Users\\alice\\notes.txt"], dir)).toBe(0); // saw-sanitize: allow
   const [m] = readdirSync(threadsDir(dir)).map((f) => readThread(dir, f.replace(/\.jsonl$/, "")).messages[0]!);
   expect(run(["msg", "inbox", "--as", "implementer"], dir)).toBe(0);
   expect(run(["msg", "ack", m!.id, "--as", "implementer"], dir)).toBe(0);
@@ -202,7 +202,7 @@ test("saw msg CLI: send, inbox, ack, thread and the export redaction", () => {
     if (saved === undefined) delete process.env.CLAUDECODE;
     else process.env.CLAUDECODE = saved;
   }
-  expect(redactText("mail bob@corp.io from C:\\Users\\alice\\x")).toBe("mail [email] from [path]\\x");
+  expect(redactText("mail bob@corp.io from C:\\Users\\alice\\x")).toBe("mail [email] from [path]\\x"); // saw-sanitize: allow
 });
 
 test("bus events feed metrics", () => {

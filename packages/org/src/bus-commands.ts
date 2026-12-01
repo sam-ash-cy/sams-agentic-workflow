@@ -4,7 +4,7 @@
 // --as (or --from), else human. Acting as human where it grants something (a human
 // gate's evidence, a message from human, an ack for human) is owner-only.
 
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import type { Table } from "../../../cli/src/core-api";
 import { logEvent } from "../../../cli/src/core-api";
@@ -180,8 +180,14 @@ export function busCommand(argv: string[], cwd: string, config: Table): number {
         const root = realpathSync(cwd);
         const out = relative(root, real);
         if (!out || out.startsWith("..") || isAbsolute(out)) return fail("--body-file must be a path inside the project");
-        if (statSync(path).size > MAX_BODY) return fail(`--body-file is over ${MAX_BODY} bytes`);
-        body = readFileSync(path, "utf8");
+        // Size and contents through one descriptor: the file can't be swapped between them.
+        const fd = openSync(real, "r");
+        try {
+          if (fstatSync(fd).size > MAX_BODY) return fail(`--body-file is over ${MAX_BODY} bytes`);
+          body = readFileSync(fd, "utf8");
+        } finally {
+          closeSync(fd);
+        }
       }
       if (body === undefined) return fail("msg send needs --body or --body-file");
       if (!a.values.type) return fail("msg send needs --type");

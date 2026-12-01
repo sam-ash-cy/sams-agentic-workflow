@@ -159,13 +159,13 @@ test("github transport: off unless features.bus_github; posts go through autonom
   // bus_post = ask: nothing is posted without --post.
   const askCfg = open({ autonomy: { ...(DEFAULTS.autonomy as Table), actions: { ...((DEFAULTS.autonomy as Table).actions as Table), bus_post: "ask" } } });
   const asker = githubTransport(tmp("saw-gh-"), askCfg, gh);
-  asker.append("thr_g", { ...msg("msg_00000g", "2026-11-29T10:00:00.000Z", "mail bob@corp.io"), thread: "thr_g" });
+  asker.append("thr_g", { ...msg("msg_00000g", "2026-11-29T10:00:00.000Z", "mail bob@corp.io"), thread: "thr_g" }); // saw-sanitize: allow
   expect(asker.sync({ publish: false }).pushed).toBe(0);
   expect(gh.posted()).toEqual([]);
   expect(asker.sync({ publish: true }).pushed).toBe(1);
   // The mirror is an export: bodies are redacted.
   expect(gh.posted()[0]).toContain("[email]");
-  expect(gh.posted()[0]).not.toContain("bob@corp.io");
+  expect(gh.posted()[0]).not.toContain("bob@corp.io"); // saw-sanitize: allow
   const reader = githubTransport(tmp("saw-gh-"), open(), gh);
   expect(reader.sync({ publish: false }).ok).toBe(true);
   expect(reader.read("thr_g")).toMatchObject([{ id: "msg_00000g", trust: "external" }]);

@@ -3,7 +3,7 @@
 // org.max_retries, blocks it and escalates), then pick and start new runs. State lives in
 // .saw/org/dispatch.json, under a lock, so ticks from different processes don't collide.
 
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { buildAssignment } from "./assignment";
 import { recordRun, spendToday } from "./budget";
@@ -248,19 +248,15 @@ async function withMarker<T>(cwd: string, fn: () => Promise<T>, waitMs = 0): Pro
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
       let seen = "";
+      let mtimeMs = 0;
       try {
-        seen = readFileSync(marker, "utf8");
+        ({ text: seen, mtimeMs } = readWithMtime(marker));
       } catch {
         continue; // Released meanwhile.
       }
       const pid = Number(seen.split(" ")[0]);
       // An empty marker is one being written (created, pid not yet in): held, unless old.
-      let blankAndFresh = false;
-      try {
-        blankAndFresh = seen === "" && Date.now() - statSync(marker).mtimeMs < BREAK_STALE_MS;
-      } catch {
-        continue; // Gone meanwhile.
-      }
+      const blankAndFresh = seen === "" && Date.now() - mtimeMs < BREAK_STALE_MS;
       if (!blankAndFresh && !(Number.isInteger(pid) && pid > 0 && pidAlive(pid))) {
         breakMarker(marker, seen);
         if (!existsSync(marker)) continue;
@@ -342,4 +338,14 @@ export function statusLines(cwd: string, now = new Date()): string[] {
   }
   for (const b of s.blocked.filter((x) => !x.item)) out.push(`blocked  ${b.role} inbox  blocked: ${b.reason}`);
   return out;
+}
+
+// Read a file and its mtime through one descriptor, so the two can't come from different files (CodeQL js/file-system-race).
+function readWithMtime(path: string): { text: string; mtimeMs: number } {
+  const fd = openSync(path, "r");
+  try {
+    return { text: readFileSync(fd, "utf8"), mtimeMs: fstatSync(fd).mtimeMs };
+  } finally {
+    closeSync(fd);
+  }
 }
