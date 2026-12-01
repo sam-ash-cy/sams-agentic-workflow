@@ -129,6 +129,9 @@ export const DEFAULTS: Table = {
   // run ticks every tick_seconds, and a run that crashes max_retries times escalates. budget_usd
   // caps the business (0: no cap); roles and teams set their own budget_usd in their files.
   org: { enabled: false, business: "", default_team: "", default_process: "sdlc-v1", max_concurrent: 3, tick_seconds: 60, max_retries: 2, budget_usd: 0 },
+  // The dev team's process (plan 04): verify and review send work back to build at most
+  // max_rework times; then the item waits on you.
+  sdlc: { max_rework: 3 },
   // Where a role's agent runs (plan 03): worktree (headless claude in its own git worktree),
   // session (headless claude in this checkout) or subagent (asked of the current session).
   // A role file's runner wins over default; a runner that isn't enabled is never picked.
@@ -452,6 +455,7 @@ export const DESCRIPTIONS: Record<string, string> = {
   "org.default_team": "The team new work items go to. Empty: none.",
   "org.default_process": "The process new work items follow. sdlc-v1 is today's tier paths.",
   "org.max_concurrent": "The most agents saw org tick keeps running at once.",
+  "sdlc.max_rework": "How many times verify or review may send an item back to build before it escalates to you.",
   "org.tick_seconds": "Seconds between dispatch passes in saw org run.",
   "org.max_retries": "Crashed runs of one item before it is blocked and escalated.",
   "org.budget_usd": "The business's spend cap across all roles, in USD. 0: no cap.",

@@ -1,5 +1,11 @@
 ---
+id: data-reviewer
 name: data-reviewer
+team: engineering
+reports_to: tech-lead
+runner: subagent
+produces: [findings]
+consumes: [diff]
 description: Reviews migrations, data access and auth paths in the current task's diff. Run when those change; its signed verdict records data_review.
 role: review
 model: sonnet

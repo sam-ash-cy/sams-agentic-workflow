@@ -1,5 +1,11 @@
 ---
+id: scope-reviewer
 name: scope-reviewer
+team: engineering
+reports_to: tech-lead
+runner: subagent
+produces: [findings]
+consumes: [diff, plan]
 description: Checks the current task's diff against the spec's declared scope. Run when the diff is over 10 lines; its signed verdict records scope_review.
 role: review
 model: sonnet

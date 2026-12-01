@@ -1,5 +1,11 @@
 ---
+id: security-reviewer
 name: security-reviewer
+team: engineering
+reports_to: tech-lead
+runner: subagent
+produces: [findings, threat_model]
+consumes: [diff]
 description: Independent security review of the current task's diff. Run before reporting a standard-or-higher task; its signed verdict records security_review.
 role: security_review
 model: opus

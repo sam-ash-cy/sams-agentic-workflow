@@ -1,0 +1,6 @@
+# The three-role team trivial and standard work runs on (plan 04): lead, implementer, reviewer.
+id = "engineering-core"
+title = "Engineering (core)"
+lead = "tech-lead"
+process = "sdlc"
+members = ["tech-lead", "implementer", "code-reviewer"]

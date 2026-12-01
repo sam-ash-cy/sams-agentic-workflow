@@ -1,5 +1,11 @@
 ---
+id: ui-verifier
 name: ui-verifier
+team: engineering
+reports_to: qa-engineer
+runner: subagent
+produces: [screenshots, a11y_report]
+consumes: [diff]
 description: Checks a UI change in a real browser at mobile and desktop widths (layout, contrast, keyboard, focus). Use in the design playbook and for any user-facing change.
 role: ui_verify
 model: sonnet

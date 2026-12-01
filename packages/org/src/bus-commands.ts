@@ -10,13 +10,15 @@ import type { Table } from "../../../cli/src/core-api";
 import { logEvent } from "../../../cli/src/core-api";
 import { redactText } from "../../../cli/src/core-api";
 import { addEvidence, addItem, claimItem, getItem, insideProject, KINDS, listItems, moveItem, releaseItem, setArtifact, STATES, type Item, type Kind, type State } from "./board";
+import { reworkItem } from "./rework";
 import { ackMessage, inbox, MAX_BODY, pruneThreads, readThread, sendMessage, syncBus, type Trust } from "./bus";
 
-export const BUS_USAGE = `  board add "<title>" [--kind goal|epic|item] [--parent <id>] [--process <p>] [--stage <s>] [--priority <n>] [--accept "<c>"]...
+export const BUS_USAGE = `  board add "<title>" [--kind goal|epic|item] [--parent <id>] [--process <p>] [--stage <s>] [--priority <n>] [--tier <t>] [--accept "<c>"]...
   board list [--state <s>] [--json] | show <id>      work items under .saw/org/board/ (expired leases return to ready)
   board claim|release <id> [--as <role>]             take or give back an item's lease ([board] lease_minutes)
   board move <id> <stage> | --state <state> [--as <role>]   change stage (the stage's gate must have passed) or state
   board evidence <id> <check> pass|fail | artifact <id> <name> <path>   what gates and handoffs check
+  board rework <id> --body "<findings>" [--as <role>]   send an item back to build (escalates after sdlc.max_rework)
   msg send --to <role|team:<id>|topic:<id>|human> --type <t> --body "<text>" | --body-file <f> [--from <role>] [--thread <id>] [--item <id>] [--artifact [name=]<path>]... [--trust internal|external] [--architectural [--title "<t>"]] [--no-ack]
   msg inbox [--as <role>] [--json] | ack <msg-id> [--as <role>] | thread <id> [--export]
   bus sync [--push] [--post] | prune [--dry-run]     exchange with bus.transport (git: the saw-org branch; github: features.bus_github); prune: threads of done items past bus.retention_days`;
@@ -28,7 +30,7 @@ interface BusArgs {
   flags: Set<string>;
 }
 
-const VALUES = ["--as", "--from", "--to", "--type", "--body", "--body-file", "--thread", "--item", "--trust", "--title", "--process", "--stage", "--priority", "--kind", "--parent", "--state"];
+const VALUES = ["--as", "--from", "--to", "--type", "--body", "--body-file", "--thread", "--item", "--trust", "--title", "--process", "--stage", "--priority", "--kind", "--parent", "--state", "--tier"];
 const LISTS = ["--artifact", "--accept"];
 // main.ts's global flags, taken there: skip them and their value.
 const GLOBAL_VALUES = ["--set", "--scope"];
@@ -105,7 +107,7 @@ export function busCommand(argv: string[], cwd: string, config: Table): number {
       if (!Object.hasOwn(KINDS, kind)) return fail(`--kind must be one of ${Object.keys(KINDS).join(", ")}`);
       const priority = a.values.priority === undefined ? undefined : Number(a.values.priority);
       if (priority !== undefined && (!Number.isInteger(priority) || priority < 0 || priority > 9)) return fail("--priority must be a whole number from 0 to 9");
-      const item = addItem(cwd, config, { title: id, kind, parent: a.values.parent, process: a.values.process, stage: a.values.stage, priority, accept: a.lists.accept }, now);
+      const item = addItem(cwd, config, { title: id, kind, parent: a.values.parent, process: a.values.process, stage: a.values.stage, priority, accept: a.lists.accept, tier: a.values.tier }, now);
       logEvent(cwd, config, "info", "board.add", `${item.id} ${item.title}`, { item: item.id });
       console.log(`added ${item.id} (${item.process}/${item.stage}, owner ${item.owner})`);
       return 0;
@@ -155,6 +157,14 @@ export function busCommand(argv: string[], cwd: string, config: Table): number {
       const r = addEvidence(cwd, id, x, y, now, who(a));
       if (!r.ok) return fail(r.reason);
       console.log(`${id}: evidence ${x} ${y}`);
+      return 0;
+    }
+    if (sub === "rework" && id) {
+      const findings = a.values.body;
+      if (!findings) return fail('usage: saw board rework <id> --body "<findings>" [--as <role>]');
+      const r = reworkItem(cwd, config, id, { by: who(a), findings }, now);
+      if (!r.ok) return fail(r.reason);
+      console.log(r.escalated ? `${id}: escalated to the human (${r.message.id})` : `${id}: back to build (${r.message.id})`);
       return 0;
     }
     if (sub === "artifact" && id && x && y) {

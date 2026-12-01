@@ -34,6 +34,10 @@ export function roleSchema(): Schema {
     autonomy: { type: "object", additionalProperties: false, properties: Object.fromEntries(ROLE_ACTIONS.map((a) => [a, { enum: [...LEVELS] }])) },
     budget: { type: "object", additionalProperties: false, properties: { tokens_per_item: { type: "number", minimum: 0 }, usd_per_day: { type: "number", minimum: 0 } } },
     max_concurrent: { type: "integer", minimum: 1 },
+    name: id,
+    maxTurns: { type: "integer", minimum: 1 },
+    role: { type: "string", pattern: "^[a-z][a-z0-9_]{0,63}$" },
+    disallowedTools: { oneOf: [list, str] },
   };
   return { $schema: DRAFT, title: "saw role file frontmatter", type: "object", required: ["id"], additionalProperties: false, properties };
 }
@@ -49,7 +53,7 @@ export function processSchema(): Schema {
     type: "object",
     required: ["owner"],
     additionalProperties: false,
-    properties: { owner: str, requires: list, produces: list, gate: { type: "string", pattern: GATE.source }, next: list, tiers: { type: "array", items: { enum: ["trivial", "standard", "complex", "critical"] } } },
+    properties: { owner: str, requires: list, produces: list, gate: { type: "string", pattern: GATE.source }, next: list, tiers: { type: "array", items: { enum: ["trivial", "standard", "complex", "critical"] } }, owners: { type: "object", additionalProperties: false, properties: Object.fromEntries(["trivial", "standard", "complex", "critical"].map((t) => [t, str])) } },
   };
   if (Object.keys(stage.properties as Schema).join() !== STAGE_KEYS.join()) throw new Error("processSchema is out of date with STAGE_KEYS");
   const properties: Schema = { id, title: str, start: str, stages: { type: "object", maxProperties: 100, additionalProperties: stage } };
@@ -81,7 +85,11 @@ export function itemSchema(): Schema {
     created: str,
     updated: str,
   };
-  return { $schema: DRAFT, title: "saw board item", type: "object", required: Object.keys(properties), additionalProperties: false, properties };
+  const required = Object.keys(properties);
+  // Plan 04, optional: the tier that picks the item's stages, and its rework loops so far.
+  properties.tier = { enum: ["trivial", "standard", "complex", "critical"] };
+  properties.rework = { type: "integer", minimum: 0 };
+  return { $schema: DRAFT, title: "saw board item", type: "object", required, additionalProperties: false, properties };
 }
 
 // A bus message: one line of a thread file (.saw/org/threads/<thread>.jsonl, plan 02).
