@@ -13,6 +13,7 @@ import { routingBash, routingEdit } from "./routing-guard";
 import { trailGuard } from "./trail";
 import { isWaiveCommand, reviewerGuard } from "./signed-review";
 import { verifyBlock } from "./verify-guard";
+import { commandTarget } from "./command-target";
 import { REVIEW_KEY } from "./review-session";
 import { identity } from "./org-gate";
 
@@ -159,7 +160,8 @@ export function guardCommand(config: Table, command: string, cwd = process.cwd()
   const levels: Record<string, string | undefined> = { ...actions, push: strictest(safety.push, actions.push), spawn_review: actions.spawn_sessions };
   // verify.mode hard: nothing leaves the machine (or lands in history) from an unverified task.
   if (!skipVerify && VERIFIED_ONLY.some((a) => ACTIONS[a]!.test(cmd))) {
-    const block = verifyBlock(config, cwd);
+    // Measure the repo the command acts on (git -C, cd), not the session's starting checkout.
+    const block = verifyBlock(config, commandTarget(command, cwd));
     if (block?.decision === "deny") return block;
     // An ask (review cap reached) still goes through the autonomy, branch and force rules
     // below: any deny there wins, and the ask stands only if nothing denies.
@@ -297,7 +299,7 @@ function guardHookOnce(layerConfig: Table, input: { tool_name?: string; session_
   const edit = ["Edit", "Write", "MultiEdit", "NotebookEdit"].includes(input.tool_name ?? "");
   const wrongModel = ["Agent", "Task"].includes(input.tool_name ?? "") && t ? guardAgent(config, t) : undefined;
   const g: Verdict = input.tool_name === "Bash" && typeof t?.command === "string"
-    ? [branchNameGuard(config, normalise(blankQuotedData(t.command)), cwd), routingBash(config, t.command, cwd, input.session_id), trailGuard(config, input, cwd)].reduce(strictestVerdict, guardCommand(config, t.command, cwd))
+    ? [branchNameGuard(config, normalise(blankQuotedData(t.command)), commandTarget(t.command, cwd)), routingBash(config, t.command, cwd, input.session_id), trailGuard(config, input, cwd)].reduce(strictestVerdict, guardCommand(config, t.command, cwd))
     : input.tool_name === "Grep"
       ? trailGuard(config, input, cwd)
     : wrongModel
