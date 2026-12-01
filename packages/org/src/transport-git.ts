@@ -10,8 +10,8 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { branchSettings } from "../../../cli/src/branch";
-import type { Table } from "../../../cli/src/defaults";
+import { branchSettings } from "../../../cli/src/core-api";
+import type { Table } from "../../../cli/src/core-api";
 import { boardDir, getItem, ITEM_ID, validItem, withLock, writeJsonAtomic, type Evidence, type Item } from "./board";
 import type { Process } from "./process";
 import { acceptRemoteMessage, validAck } from "./records";
@@ -31,12 +31,15 @@ const sameEvidence = (a: Evidence, b: Evidence): boolean => a.check === b.check 
 // rev never drops it. With the item's process, a copy that moved past a human-gated stage
 // this copy hasn't passed is refused (S3): a peer can't skip the owner's gate by pushing
 // the item already beyond it.
-export function acceptRemoteItem(theirs: unknown, mine: Item | undefined, process?: Process): Item | undefined {
-  if (!validItem(theirs)) return undefined;
+// The process is this copy's (plan 03 H3): a copy whose process changed, or one with no
+// process to judge it by, is refused.
+export function acceptRemoteItem(theirs: unknown, mine: Item | undefined, process: Process | undefined): Item | undefined {
+  if (!validItem(theirs) || !process) return undefined;
+  if (mine && theirs.process !== mine.process) return undefined;
   const kept = theirs.evidence.filter((e) => e.check !== "human" || !!mine?.evidence.some((m) => sameEvidence(m, e)));
   const carried = (mine?.evidence ?? []).filter((m) => m.check === "human" && !kept.some((e) => sameEvidence(m, e)));
   const item = { ...theirs, evidence: [...kept, ...carried] };
-  if (process && skipsHumanGate(process, mine, item)) return undefined;
+  if (skipsHumanGate(process, mine, item)) return undefined;
   return item;
 }
 
@@ -194,7 +197,7 @@ export function gitTransport(cwd: string, config: Table, deps: GitDeps = {}): Tr
       const file = join(boardDir(cwd), name);
       withLock(file, () => {
         const mine = getItem(cwd, id);
-        const theirs = acceptRemoteItem(raw, mine, processes.get((raw as Item).process));
+        const theirs = acceptRemoteItem(raw, mine, processes.get(mine?.process ?? (raw as Item).process));
         if (!theirs) return;
         // Higher rev wins; on a tie the later update does.
         if (!mine || theirs.rev > mine.rev || (theirs.rev === mine.rev && theirs.updated > mine.updated)) {

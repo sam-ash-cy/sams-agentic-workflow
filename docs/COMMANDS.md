@@ -64,6 +64,7 @@ saw next
 | `saw role list \| show <id> \| new <id>` | Roles from the project (`roles/`), business, `~/.saw/roles/` and built-in scopes; nearest wins by id for prose and model, grants are intersected across all of them. `new` writes `roles/<id>.md`. |
 | `saw team list \| show <id>` | `teams/<id>.toml`: members, lead, process. |
 | `saw process show <id>` | `processes/<id>.toml`: stages, owners, gates and transitions. `sdlc-v1` is built in. |
+| `saw board` / `msg` / `bus` / `org tick\|run\|stop\|status` | Part of the org module (ADR 0005): saw core runs them in `packages/org` only when `org.enabled` is on (`saw org enable`); otherwise they exit 1. `org tick\|run` start sessions, so they follow `features.parallel_sessions`, `features.worktrees` and `autonomy.actions.spawn_sessions`. |
 | `saw org lint` | Checks every role, team and process file against its schema, and each process graph: unreachable stages, unknown owners, cycles with no gate. Exits 1 on a problem. |
 | `saw board add "<title>" [--kind goal\|epic\|item] [--parent <id>] [--process <p>] [--stage <s>] [--priority <n>] [--accept "<c>"]...` | A work item under `.saw/org/board/<id>.json`, at the process's start stage (default `org.default_process`), owned by that stage's role, `ready`. |
 | `saw board list [--state <s>] [--json] \| show <id>` | The board, by priority. An item whose lease expired reads as `ready` (a read writes nothing; the next write records it). |

@@ -38,7 +38,7 @@ const role = (id: string, extra = ""): string => `---\nid: ${id}\nrunner: subage
 
 function project(roleExtra: Record<string, string> = {}): { dir: string; config: Table } {
   const dir = mkdtempSync(join(tmpdir(), "saw-org-"));
-  writeFileSync(join(dir, "workflow.toml"), "");
+  writeFileSync(join(dir, "workflow.toml"), "[org]\nenabled = true\n");
   mkdirSync(join(dir, "roles"), { recursive: true });
   for (const r of ["lead", "dev", "qa-engineer"]) writeFileSync(join(dir, "roles", `${r}.md`), role(r, roleExtra[r] ?? ""));
   mkdirSync(join(dir, "processes"), { recursive: true });

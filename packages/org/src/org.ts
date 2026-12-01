@@ -3,17 +3,19 @@
 // org.max_retries, blocks it and escalates), then pick and start new runs. State lives in
 // .saw/org/dispatch.json, under a lock, so ticks from different processes don't collide.
 
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { buildAssignment } from "./assignment";
 import { recordRun, spendToday } from "./budget";
-import { claimItem, getItem, inbox, listItems, loadOrg, logEvent, moveItem, releaseItem, sendMessage, syncBus, writeJsonAtomic, type Item, type Table } from "./core";
+import { claimItem, getItem, listItems, loadOrg, logEvent, moveItem, releaseItem, sendMessage, syncBus, writeJsonAtomic, type Item, type Table } from "./core";
 import { selectPicks, type Blocked, type RoleInfo } from "./dispatcher";
 import type { Handle, Runner } from "./runner";
 
 export interface DispatchState {
   handles: Handle[];
   retries: Record<string, number>;
+  // When this dispatcher blocked an item at max_retries (so a human unblock can be told apart).
+  escalated_at: Record<string, string>;
   stopping: boolean;
   blocked: Blocked[];
   last_tick?: string;
@@ -33,13 +35,13 @@ export interface TickResult {
 }
 
 const statePath = (cwd: string): string => join(cwd, ".saw", "org", "dispatch.json");
-const EMPTY: DispatchState = { handles: [], retries: {}, stopping: false, blocked: [] };
 
 export function readDispatch(cwd: string): DispatchState {
   try {
-    return existsSync(statePath(cwd)) ? { ...EMPTY, ...(JSON.parse(readFileSync(statePath(cwd), "utf8")) as DispatchState) } : { ...EMPTY };
+    const fresh = (): DispatchState => ({ handles: [], retries: {}, escalated_at: {}, stopping: false, blocked: [] });
+    return existsSync(statePath(cwd)) ? { ...fresh(), ...(JSON.parse(readFileSync(statePath(cwd), "utf8")) as DispatchState) } : fresh();
   } catch {
-    return { ...EMPTY };
+    return { handles: [], retries: {}, escalated_at: {}, stopping: false, blocked: [] };
   }
 }
 
@@ -87,11 +89,6 @@ async function availableRunners(config: Table, runners: Map<string, Runner>): Pr
   return out;
 }
 
-function unackedByRole(cwd: string, config: Table, roles: Iterable<string>): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const role of roles) out[role] = inbox(cwd, config, role).length;
-  return out;
-}
 
 export async function tick(cwd: string, config: Table, deps: OrgDeps): Promise<TickResult> {
   const now = deps.now ?? (() => new Date());
@@ -103,6 +100,21 @@ export async function tick(cwd: string, config: Table, deps: OrgDeps): Promise<T
   const state = readDispatch(cwd);
   const maxRetries = orgNum(config, "max_retries", 2);
   const { roles, teamCaps } = roleInfos(cwd, config);
+
+  // A crashed run (or a start that threw): release the item, count it, and at
+  // org.max_retries block it and escalate to the human.
+  const crashed = (itemId: string, role: string, text: string): void => {
+    const item = getItem(cwd, itemId, now());
+    if (item?.state === "claimed" && item.claimed_by === role) releaseItem(cwd, itemId, role, now());
+    const tries = (state.retries[itemId] ?? 0) + 1;
+    state.retries[itemId] = tries;
+    logEvent(cwd, config, "warn", "org.crash", `${itemId} run by ${role} crashed (${tries}/${maxRetries})`, { item: itemId, role });
+    if (tries < maxRetries) return;
+    // Only a block that landed lets a later unblock reset the count (see step 3).
+    if (moveItem(cwd, config, itemId, { state: "blocked" }, role, now()).ok) state.escalated_at[itemId] = now().toISOString();
+    sendMessage(cwd, config, { from: role, to: "human", type: "escalation", item: itemId, body: `Run of ${itemId} by ${role} crashed ${tries} time(s) (org.max_retries ${maxRetries}); the item is blocked. Last output: ${text.slice(0, 500) || "(none)"}` }, { now: now() });
+    result.escalated.push(itemId);
+  };
 
   // 2. Collect finished runs.
   const still: Handle[] = [];
@@ -117,30 +129,32 @@ export async function tick(cwd: string, config: Table, deps: OrgDeps): Promise<T
     recordRun(cwd, { at: now().toISOString(), role: h.role, ...(roles.get(h.role)?.team ? { team: roles.get(h.role)!.team } : {}), ...(h.item ? { item: h.item } : {}), runner: h.runner, usd: res.usd, tokens: res.tokens, exit: res.exit });
     result.finished.push({ handle: h, exit: res.exit });
     if (!h.item) continue;
+    if (res.exit === "crashed") {
+      crashed(h.item, h.role, res.text);
+      continue;
+    }
     // The agent didn't hand the item on: it goes back to ready.
     const item = getItem(cwd, h.item, now());
     if (item?.state === "claimed" && item.claimed_by === h.role) releaseItem(cwd, h.item, h.role, now());
-    if (res.exit !== "crashed") {
-      delete state.retries[h.item];
-      continue;
-    }
-    const tries = (state.retries[h.item] ?? 0) + 1;
-    state.retries[h.item] = tries;
-    logEvent(cwd, config, "warn", "org.crash", `${h.item} run by ${h.role} crashed (${tries}/${maxRetries})`, { item: h.item, role: h.role });
-    if (tries >= maxRetries) {
-      moveItem(cwd, config, h.item, { state: "blocked" }, h.role, now());
-      sendMessage(cwd, config, { from: h.role, to: "human", type: "escalation", item: h.item, body: `Run of ${h.item} by ${h.role} crashed ${tries} time(s) (org.max_retries ${maxRetries}); the item is blocked. Last output: ${res.text.slice(0, 500) || "(none)"}` }, { now: now() });
-      result.escalated.push(h.item);
-    }
+    delete state.retries[h.item];
   }
   state.handles = still;
 
   // 3. Pick and start, unless stopping.
   if (!state.stopping) {
-    const items = listItems(cwd, now()).filter((i) => !(state.retries[i.id] !== undefined && state.retries[i.id]! >= maxRetries));
+    const all = listItems(cwd, now());
+    // An item this dispatcher blocked at max_retries that a human has since unblocked starts
+    // its count again; one at max_retries that was never blocked stays out.
+    for (const i of all) {
+      if (i.state === "blocked" || !state.escalated_at[i.id]) continue;
+      delete state.retries[i.id];
+      delete state.escalated_at[i.id];
+    }
+    const items = all.filter((i) => (state.retries[i.id] ?? 0) < maxRetries);
     const { picks, blocked } = selectPicks({
       items,
-      inboxes: unackedByRole(cwd, config, roles.keys()),
+      // A tick only starts item work: inbox-only picks would hold slots it never fills.
+      inboxes: {},
       roles,
       teamCaps,
       running: state.handles.map((h) => ({ role: h.role, runner: h.runner, ...(h.item ? { item: h.item } : {}) })),
@@ -151,7 +165,7 @@ export async function tick(cwd: string, config: Table, deps: OrgDeps): Promise<T
     });
     result.blocked = blocked;
     for (const p of picks) {
-      if (!p.item) continue; // An inbox-only pick needs an item to assign: listed in status.
+      if (!p.item) continue;
       const claim = claimItem(cwd, p.item, p.role, leaseMinutes(config), now());
       if (!claim.ok) {
         result.blocked.push({ role: p.role, item: p.item, reason: claim.reason });
@@ -168,8 +182,7 @@ export async function tick(cwd: string, config: Table, deps: OrgDeps): Promise<T
         logEvent(cwd, config, "info", "org.start", `${p.item} -> ${p.role} (${p.runner})`, { item: p.item, role: p.role, runner: p.runner });
       } catch (e) {
         // A start that throws is a crash: the next tick doesn't see a handle, so count it now.
-        releaseItem(cwd, p.item, p.role, now());
-        state.retries[p.item] = (state.retries[p.item] ?? 0) + 1;
+        crashed(p.item, p.role, (e as Error).message);
         result.blocked.push({ role: p.role, item: p.item, reason: `runner ${p.runner} failed to start: ${(e as Error).message}` });
       }
     }
@@ -190,35 +203,98 @@ const pidAlive = (pid: number): boolean => {
   }
 };
 
-// One tick at a time per project: an O_EXCL marker holding this pid. A marker whose pid is
-// gone (a crashed tick) is cleared; a live one refuses the second tick.
-export async function lockedTick(cwd: string, config: Table, deps: OrgDeps): Promise<TickResult> {
-  mkdirSync(join(cwd, ".saw", "org"), { recursive: true });
-  const marker = `${statePath(cwd)}.tick`;
-  for (let tries = 0; ; tries++) {
-    try {
-      const fd = openSync(marker, "wx");
-      writeSync(fd, String(process.pid));
-      closeSync(fd);
-      break;
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST" || tries > 0) throw new Error("another saw org tick is running");
-      const pid = Number(readFileSync(marker, "utf8"));
-      if (Number.isInteger(pid) && pid > 0 && pidAlive(pid)) throw new Error("another saw org tick is running");
-      rmSync(marker, { force: true });
-    }
-  }
+const BREAK_STALE_MS = 30_000;
+
+// Clears a marker whose holder is gone without racing another breaker (as board.ts's D4):
+// only the process that creates <marker>.break (O_EXCL) breaks it, and only if the marker
+// still holds what it judged stale. A .break left by a crashed breaker is cleared once old.
+function breakMarker(marker: string, seen: string): void {
+  const guard = `${marker}.break`;
+  let fd: number;
   try {
-    return await tick(cwd, config, deps);
+    fd = openSync(guard, "wx");
+  } catch {
+    try {
+      if (Date.now() - statSync(guard).mtimeMs > BREAK_STALE_MS) rmSync(guard, { force: true });
+    } catch {
+      // Gone already.
+    }
+    return;
+  }
+  closeSync(fd);
+  try {
+    if (readFileSync(marker, "utf8") === seen) rmSync(marker, { force: true });
+  } catch {
+    // Released meanwhile.
   } finally {
-    rmSync(marker, { force: true });
+    rmSync(guard, { force: true });
   }
 }
 
+// One dispatch.json writer at a time per project (tick, stop, resume): an O_EXCL marker
+// holding "<pid> <token>". A marker whose pid is gone is broken; a live one makes the caller
+// wait up to waitMs, then refuse.
+async function withMarker<T>(cwd: string, fn: () => Promise<T>, waitMs = 0): Promise<T> {
+  mkdirSync(join(cwd, ".saw", "org"), { recursive: true });
+  const marker = `${statePath(cwd)}.tick`;
+  const token = `${process.pid} ${Math.random().toString(36).slice(2, 10)}`;
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    try {
+      const fd = openSync(marker, "wx");
+      writeSync(fd, token);
+      closeSync(fd);
+      break;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      let seen = "";
+      try {
+        seen = readFileSync(marker, "utf8");
+      } catch {
+        continue; // Released meanwhile.
+      }
+      const pid = Number(seen.split(" ")[0]);
+      // An empty marker is one being written (created, pid not yet in): held, unless old.
+      let blankAndFresh = false;
+      try {
+        blankAndFresh = seen === "" && Date.now() - statSync(marker).mtimeMs < BREAK_STALE_MS;
+      } catch {
+        continue; // Gone meanwhile.
+      }
+      if (!blankAndFresh && !(Number.isInteger(pid) && pid > 0 && pidAlive(pid))) {
+        breakMarker(marker, seen);
+        if (!existsSync(marker)) continue;
+        // Another breaker holds .break: wait like for a live holder, never a hot spin.
+        if (Date.now() >= deadline) throw new Error("another saw org tick is running");
+        await new Promise((r) => setTimeout(r, 20));
+        continue;
+      }
+      if (Date.now() >= deadline) throw new Error("another saw org tick is running");
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    try {
+      if (readFileSync(marker, "utf8") === token) rmSync(marker, { force: true });
+    } catch {
+      // Gone already.
+    }
+  }
+}
+
+export const lockedTick = (cwd: string, config: Table, deps: OrgDeps): Promise<TickResult> => withMarker(cwd, () => tick(cwd, config, deps));
+
 // Halt new dispatch, stop every run at a safe point, collect it and release its item, so
-// no item stays claimed without a live handle.
-export async function stop(cwd: string, config: Table, deps: OrgDeps): Promise<number> {
+// no item stays claimed without a live handle. Under the tick marker, so a running tick
+// can't write its handles back over the stop (waits for it).
+export const stop = (cwd: string, config: Table, deps: OrgDeps, opts: { waitMs?: number } = {}): Promise<number> =>
+  withMarker(cwd, () => stopNow(cwd, config, deps), opts.waitMs ?? 120_000);
+
+async function stopNow(cwd: string, config: Table, deps: OrgDeps): Promise<number> {
   const now = deps.now ?? (() => new Date());
+  const { roles } = roleInfos(cwd, config);
   const state = readDispatch(cwd);
   state.stopping = true;
   let stopped = 0;
@@ -227,7 +303,8 @@ export async function stop(cwd: string, config: Table, deps: OrgDeps): Promise<n
     if (runner) {
       await runner.stop(h);
       const res = await runner.collect(h);
-      recordRun(cwd, { at: now().toISOString(), role: h.role, ...(h.item ? { item: h.item } : {}), runner: h.runner, usd: res.usd, tokens: res.tokens, exit: "stopped" });
+      const team = roles.get(h.role)?.team;
+      recordRun(cwd, { at: now().toISOString(), role: h.role, ...(team ? { team } : {}), ...(h.item ? { item: h.item } : {}), runner: h.runner, usd: res.usd, tokens: res.tokens, exit: "stopped" });
     }
     if (h.item) {
       const item = getItem(cwd, h.item, now());
@@ -242,11 +319,11 @@ export async function stop(cwd: string, config: Table, deps: OrgDeps): Promise<n
 }
 
 // Clear the stop flag (saw org run starts dispatching again).
-export function resume(cwd: string): void {
-  const state = readDispatch(cwd);
-  if (!state.stopping) return;
-  save(cwd, { ...state, stopping: false });
-}
+export const resume = (cwd: string, opts: { waitMs?: number } = {}): Promise<void> =>
+  withMarker(cwd, async () => {
+    const state = readDispatch(cwd);
+    if (state.stopping) save(cwd, { ...state, stopping: false });
+  }, opts.waitMs ?? 120_000);
 
 export function statusLines(cwd: string, now = new Date()): string[] {
   const s = readDispatch(cwd);

@@ -6,9 +6,9 @@
 
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
-import type { Table } from "../../../cli/src/defaults";
-import { logEvent } from "../../../cli/src/events";
-import { redactText } from "../../../cli/src/sanitize";
+import type { Table } from "../../../cli/src/core-api";
+import { logEvent } from "../../../cli/src/core-api";
+import { redactText } from "../../../cli/src/core-api";
 import { addEvidence, addItem, claimItem, getItem, insideProject, KINDS, listItems, moveItem, releaseItem, setArtifact, STATES, type Item, type Kind, type State } from "./board";
 import { ackMessage, inbox, MAX_BODY, pruneThreads, readThread, sendMessage, syncBus, type Trust } from "./bus";
 

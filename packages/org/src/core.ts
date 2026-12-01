@@ -3,11 +3,11 @@
 // cli/src/core-api.ts lands this file is the only one to repoint. The board, bus and org
 // kernel (plans 01-02) still live in cli/src/org/ until they move to packages/org.
 
-export type { Table } from "../../../cli/src/defaults";
-export { logEvent } from "../../../cli/src/events";
+export type { Table } from "../../../cli/src/core-api";
+export { logEvent } from "../../../cli/src/core-api";
 export { claimItem, getItem, listItems, moveItem, releaseItem, withLock, writeJsonAtomic, type Item } from "./board";
 export { inbox, readThread, sendMessage, syncBus, type Message } from "./bus";
 export { loadOrg, loadProcesses } from "./scope";
 export { listThreads } from "./transport-fs";
 export { identity } from "./identity";
-export { claudeArgv, disallowed, parseSession, type Session } from "../../../cli/src/headless";
+export { claudeArgv, disallowed, parseSession, type Session } from "../../../cli/src/core-api";

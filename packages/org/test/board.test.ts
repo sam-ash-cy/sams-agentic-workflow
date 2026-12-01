@@ -29,7 +29,7 @@ afterEach(() => {
 
 function project(): { dir: string; config: Table } {
   const dir = mkdtempSync(join(tmpdir(), "saw-board-"));
-  writeFileSync(join(dir, "workflow.toml"), "");
+  writeFileSync(join(dir, "workflow.toml"), "[org]\nenabled = true\n");
   // A three-stage process with a check gate, a review gate and a stage that requires an artifact.
   mkdirSync(join(dir, "processes"), { recursive: true });
   writeFileSync(join(dir, "processes", "mini.toml"), `id = "mini"

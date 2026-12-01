@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { DEFAULTS } from "../../../cli/src/defaults";
 import { addItem, getItem } from "../src/board";
 
-const MAIN = join(import.meta.dir, "..", "src", "main.ts");
+const MAIN = join(import.meta.dir, "..", "..", "..", "cli", "src", "main.ts");
 const N = 4;
 const RUNS = 50;
 
@@ -23,7 +23,7 @@ async function claim(dir: string, id: string, who: string): Promise<{ code: numb
 
 test(`acceptance 1: ${N} processes claim one item, exactly one wins (${RUNS} runs)`, async () => {
   const dir = mkdtempSync(join(tmpdir(), "saw-claim-"));
-  writeFileSync(join(dir, "workflow.toml"), "");
+  writeFileSync(join(dir, "workflow.toml"), "[org]\nenabled = true\n");
   for (let run = 0; run < RUNS; run++) {
     const item = addItem(dir, { ...DEFAULTS }, { title: `race ${run}` }, new Date());
     const results = await Promise.all(Array.from({ length: N }, (_, i) => claim(dir, item.id, `r${i}`)));

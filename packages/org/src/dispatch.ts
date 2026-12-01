@@ -19,14 +19,23 @@ export const ORG_DISPATCH_USAGE = `  org tick                           one disp
   org stop                           halt dispatch; stop runs at a safe point and release their items
   org status                         what is running, waiting and blocked, and why`;
 
-const enabled = (config: Table, id: string): boolean => (((config.runners ?? {}) as Record<string, { enabled?: boolean }>)[id]?.enabled ?? true) !== false;
+// A runner runs only when [runners] enables it and, for the ones that start claude -p sessions
+// or worktrees, when the same settings the guard holds those to allow it (plan 03 H1).
+export function runnerAllowed(config: Table, id: string): boolean {
+  if ((((config.runners ?? {}) as Record<string, { enabled?: boolean }>)[id]?.enabled ?? true) === false) return false;
+  if (id === "subagent") return true;
+  const features = (config.features ?? {}) as Record<string, unknown>;
+  const autonomy = (config.autonomy ?? {}) as { level?: string; actions?: Record<string, string> };
+  if (features.parallel_sessions !== true || autonomy.level === "suggest" || autonomy.actions?.spawn_sessions === "never") return false;
+  return id !== "worktree" || features.worktrees === true;
+}
 
 export function realRunners(cwd: string, config: Table): Map<string, Runner> {
   const base = (((config.branch ?? {}) as Table).base as string | undefined) || "main";
   return new Map<string, Runner>([
-    ["worktree", worktreeRunner({ cwd, enabled: enabled(config, "worktree"), base })],
-    ["session", headlessRunner({ id: "session", cwd, enabled: enabled(config, "session"), base })],
-    ["subagent", subagentRunner(cwd, enabled(config, "subagent"))],
+    ["worktree", worktreeRunner({ cwd, enabled: runnerAllowed(config, "worktree"), base })],
+    ["session", headlessRunner({ id: "session", cwd, enabled: runnerAllowed(config, "session"), base })],
+    ["subagent", subagentRunner(cwd, runnerAllowed(config, "subagent"))],
   ]);
 }
 
@@ -48,7 +57,14 @@ export async function orgDispatch(sub: string | undefined, args: string[], cwd: 
       console.error("saw: --ticks needs a whole number, 1 or more");
       return 1;
     }
-    if (sub === "run") resume(cwd);
+    if (sub === "run") {
+      try {
+        await resume(cwd);
+      } catch (e) {
+        console.error(`saw: ${(e as Error).message}`);
+        return 1;
+      }
+    }
     const seconds = Number(((config.org ?? {}) as Table).tick_seconds) || 60;
     for (let n = 0; n < max; n++) {
       if (sub === "run" && readDispatch(cwd).stopping) break;

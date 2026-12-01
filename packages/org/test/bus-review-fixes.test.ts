@@ -30,7 +30,7 @@ afterEach(() => {
 
 function project(): { dir: string; config: Table } {
   const dir = mkdtempSync(join(tmpdir(), "saw-busfix-"));
-  writeFileSync(join(dir, "workflow.toml"), "");
+  writeFileSync(join(dir, "workflow.toml"), "[org]\nenabled = true\n");
   mkdirSync(join(dir, "roles"), { recursive: true });
   for (const r of ["lead", "implementer"]) writeFileSync(join(dir, "roles", `${r}.md`), `---\nid: ${r}\n---\n\nThe ${r} role.\n`);
   mkdirSync(join(dir, "processes"), { recursive: true });

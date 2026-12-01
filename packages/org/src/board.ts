@@ -5,10 +5,10 @@
 // Stage changes check the stage's gate and the next stage's required artifacts.
 
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, existsSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import type { Table } from "../../../cli/src/defaults";
-import { logEvent } from "../../../cli/src/events";
+import type { Table } from "../../../cli/src/core-api";
+import { logEvent } from "../../../cli/src/core-api";
 import type { Process, Stage } from "./process";
 import { loadProcesses } from "./scope";
 
@@ -84,13 +84,15 @@ const pause = (ms: number): void => {
 };
 
 const TRANSIENT = new Set(["EPERM", "EACCES", "EBUSY"]);
-// Windows refuses a rename or read while another process has the file open: retry briefly.
+// Windows refuses a rename or read while another process (a virus scanner, an indexer) has
+// the file open: retry for up to 2 seconds.
 function retry<T>(fn: () => T): T {
-  for (let i = 0; ; i++) {
+  const deadline = Date.now() + 2_000;
+  for (;;) {
     try {
       return fn();
     } catch (e) {
-      if (i >= 200 || !TRANSIENT.has((e as NodeJS.ErrnoException).code ?? "")) throw e;
+      if (Date.now() > deadline || !TRANSIENT.has((e as NodeJS.ErrnoException).code ?? "")) throw e;
       pause(2 + Math.floor(Math.random() * 8));
     }
   }
@@ -197,7 +199,10 @@ export function withLock<T>(path: string, fn: () => T, opts: { waitMs?: number }
   }
 }
 
-// Write to a temp file, then rename over the target: readers see the old or the new file, never half.
+// Write to a temp file, then rename over the target: readers see the old or the new file, never
+// half. The one exception is the Windows fallback below, where an unlocked reader can briefly
+// see a partial file (parseItem drops it for that read); the temp copy is kept until the
+// in-place write lands, so a crash there leaves the whole new copy beside the target.
 export function writeJsonAtomic(path: string, value: unknown, text = JSON.stringify(value, null, 2) + "\n"): void {
   const tmp = `${path}.${process.pid}.${randomBytes(3).toString("hex")}.tmp`;
   const fd = openSync(tmp, "wx");
@@ -209,12 +214,16 @@ export function writeJsonAtomic(path: string, value: unknown, text = JSON.string
   try {
     retry(() => renameSync(tmp, path));
   } catch (e) {
+    // On Windows a scanner can hold the target open without delete sharing for seconds, which
+    // blocks a rename over it but not a write into it. Callers write under the item's lock.
+    const fallback = TRANSIENT.has((e as NodeJS.ErrnoException).code ?? "") && existsSync(path);
+    if (fallback) retry(() => writeFileSync(path, text));
     try {
       unlinkSync(tmp);
     } catch {
       // Nothing to clean.
     }
-    throw e;
+    if (!fallback) throw e;
   }
 }
 

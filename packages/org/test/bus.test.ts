@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { DEFAULTS, DESCRIPTIONS, ENUMS, type Table } from "../../../cli/src/defaults";
 import { guardCommand } from "../../../cli/src/guard";
 import { run } from "../../../cli/src/main";
-import { busMetrics } from "../src/metrics";
+import { busMetrics } from "../../../cli/src/metrics";
 import { readEvents } from "../../../cli/src/events";
 import { addItem, addEvidence, moveItem, setArtifact } from "../src/board";
 import { ackMessage, escalationChain, inbox, pruneThreads, readThread, sendMessage, threadsDir } from "../src/bus";
@@ -18,7 +18,7 @@ import { prunedThreads } from "../src/transport-fs";
 import { itemSchema, messageSchema } from "../src/schemas";
 import { redactText, secretLabels } from "../../../cli/src/sanitize";
 
-const ROOT = join(import.meta.dir, "..", "..");
+const ROOT = join(import.meta.dir, "..", "..", "..");
 const T0 = new Date("2026-11-29T10:00:00.000Z");
 const at = (min: number): Date => new Date(T0.getTime() + min * 60_000);
 const days = (n: number): Date => new Date(T0.getTime() + n * 86_400_000);
@@ -42,7 +42,7 @@ const role = (id: string, extra = ""): string => `---\nid: ${id}\n${extra}---\n\
 // implementer -> lead -> cto -> human; qa subscribes to topic release; team engineering.
 function project(): { dir: string; config: Table } {
   const dir = mkdtempSync(join(tmpdir(), "saw-bus-"));
-  writeFileSync(join(dir, "workflow.toml"), "");
+  writeFileSync(join(dir, "workflow.toml"), "[org]\nenabled = true\n");
   mkdirSync(join(dir, "roles"), { recursive: true });
   mkdirSync(join(dir, "teams"), { recursive: true });
   writeFileSync(join(dir, "roles", "implementer.md"), role("implementer", "team: engineering\nreports_to: lead\n"));
