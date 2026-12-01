@@ -12,7 +12,7 @@ import { statePath as sessionFile } from "./session-state";
 import { advisorModel } from "./skills";
 import { branchSettings } from "./branch";
 import { readReviews, reportVerdict, reviewBudget, signatureValid, type ReviewSettings } from "./review-session";
-import { DATA, maxReviewRounds, REVIEW_CHECKS, REVIEWER_CHECKS, reviewerAdvice, reviewersToRun, reviewRounds, runningReviewers, waivedReviews, selectReviewers, SENSITIVE, signedMode, signedVerdict, type Reviewers } from "./signed-review";
+import { DATA, reviewCap, REVIEW_CHECKS, REVIEWER_CHECKS, reviewerAdvice, reviewersToRun, reviewRounds, runningReviewers, waivedReviews, selectReviewers, SENSITIVE, signedMode, signedVerdict, type Reviewers } from "./signed-review";
 
 export const TIERS = ["trivial", "standard", "complex", "critical"] as const;
 export const PHASES = ["plan", "implement", "review"] as const;
@@ -521,7 +521,7 @@ function taskStatusOnce(cwd: string, config: Table, task: Task): Status {
     if (signed && REVIEW_CHECKS.includes(name)) {
       // Only a reviewer subagent's signed verdict on the current tree passes; a recorded fail still fails.
       const v = signedVerdict(cwd, task, name);
-      const cap = maxReviewRounds(config);
+      const cap = reviewCap(cwd, config, task, name);
       if (v !== "pass" && cap > 0 && reviewRounds(cwd, task, name).rounds >= cap) {
         // verify.max_review_rounds: this reviewer has had its rounds; the owner decides now.
         (status.capped ??= []).push(name);
@@ -570,7 +570,7 @@ export function statusProblems(s: Status): string {
     s.floor ? `tier too low: ${s.floor}` : "",
     s.failed.length ? `failed: ${s.failed.join(", ")}` : "",
     s.missing.length ? `not run: ${s.missing.join(", ")}` : "",
-    s.capped?.length ? `review cap reached: ${s.capped.join(", ")} (verify.max_review_rounds; the owner decides)` : "",
+    s.capped?.length ? `review cap reached: ${s.capped.join(", ")} (verify.max_review_rounds; launch no more reviewers and ask the owner one question: "Run another round" (they run saw task reopen) or "Accept as verified, commit and push" (they run saw task waive))` : "",
     s.unconfigured.length ? `not configured: ${s.unconfigured.join(", ")} (set checks.<name> in workflow.toml, or list it in verify.allow_unconfigured)` : "",
     ...(s.acceptance ?? []).filter((a) => a.result !== "pass").map((a) => `accept:${a.n} ${a.result === "fail" ? "failed" : "not recorded"}`),
   ].filter(Boolean).join("; ");

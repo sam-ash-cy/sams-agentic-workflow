@@ -522,7 +522,7 @@ export const DESCRIPTIONS: Record<string, string> = {
   "budgets.max_turns": "Most turns a headless run may take. 0: no cap.",
   "verify.require_review_evidence": "What a review check needs besides the agent's word: nothing, a report from this task, a review session, or a verdict signed by a reviewer subagent.",
   "verify.mode": "hard: commit, push and PR are denied until the task is verified. soft: the stop gate only.",
-  "verify.max_review_rounds": "Signed verdicts a reviewer may give on one task without a pass before it stops holding the work: the agent may stop, and committing or pushing asks you, with the open findings. 0 = no cap.",
+  "verify.max_review_rounds": "Signed verdicts a reviewer may give on one task without a pass before it stops: the guard then denies launching that reviewer again and committing or pushing, a later verdict isn't recorded, and the agent asks you one question: run another round (`saw task reopen <check>`) or accept as verified (`saw task waive <check>`). Only you can reopen or waive. 0 = no cap.",
   "verify.stop_block_cap": "Stop blocks in a row before Claude Code lets the agent stop anyway (saw sync writes CLAUDE_CODE_STOP_HOOK_BLOCK_CAP). 0 = Claude Code's default.",
   "verify.allow_unconfigured": "Required checks that may have no command without blocking verified.",
   "verify.low_risk.paths": "Globs of low-risk files. A diff touching only these (and nothing excluded or sensitive) owes verify.low_risk.run instead of its tier's checks. [] turns the lane off.",

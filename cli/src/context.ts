@@ -22,7 +22,12 @@ export function routerNudge(cwd: string, config: Table, prompt?: string, input: 
   const features = (config.features ?? {}) as Record<string, boolean>;
   if (!features.verify_hook || !isSawProject(cwd) || currentTask(cwd)) return undefined;
   if (((config.routing ?? {}) as { auto?: string }).auto === "start") return startFromPrompt(cwd, config, prompt, input);
-  let message = "No saw task is open. If this prompt asks for a code or config change, use the router skill first: classify it, then run `saw task start --tier <t> --playbook <p>`. Skip this for questions.";
+  // routing.mode = "hard": the guard denies edits with no task open, so say it as a must-do
+  // up front; an edit that is denied and then retried wastes a round trip.
+  const hard = ((config.routing ?? {}) as { mode?: string }).mode === "hard";
+  let message = hard
+    ? "No saw task is open and routing is hard: the guard denies every edit until one is. If this prompt asks for any code, config or docs change, you MUST first use the router skill to classify it, then run `saw task start --tier <t> --playbook <p>` BEFORE your first Edit or Write. Never try the edit first. Skip this for questions."
+    : "No saw task is open. If this prompt asks for a code or config change, use the router skill first: classify it, then run `saw task start --tier <t> --playbook <p>`. Skip this for questions.";
   const auto = ((config.routing ?? {}) as { auto?: string }).auto ?? "open";
   const route = auto !== "off" && typeof prompt === "string" ? classify(prompt) : "none";
   if (route !== "none") {

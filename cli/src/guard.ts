@@ -11,7 +11,7 @@ import { guardAgent, implementerEdit } from "./model-guard";
 import { testsFirstEdit } from "./tests-first";
 import { routingBash, routingEdit } from "./routing-guard";
 import { trailGuard } from "./trail";
-import { isWaiveCommand, reviewerGuard } from "./signed-review";
+import { capQuestion, capReached, isWaiveCommand, reviewerCheck, reviewerGuard, signedMode } from "./signed-review";
 import { verifyBlock } from "./verify-guard";
 import { commandTarget } from "./command-target";
 import { REVIEW_KEY } from "./review-session";
@@ -305,7 +305,7 @@ function guardHookOnce(layerConfig: Table, input: { tool_name?: string; session_
   }
   // saw task waive is the owner's override of a review: never the agent's.
   if ((input.tool_name === "Bash" || input.tool_name === "PowerShell") && typeof t?.command === "string" && isWaiveCommand(t.command)) {
-    return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "saw guard: only you can waive a check. Run `saw task waive <check> --reason \"<why>\"` yourself, in your own terminal" } };
+    return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "saw guard: only you can waive a check or reopen a capped review. Run `saw task waive <check> --reason \"<why>\"` or `saw task reopen <check>` yourself, in your own terminal" } };
   }
   const reviewer = reviewerGuard(input);
   if (reviewer) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `saw guard: ${reviewer.reason}` } };
@@ -320,6 +320,14 @@ function guardHookOnce(layerConfig: Table, input: { tool_name?: string; session_
   }
   if (who.verdict?.decision === "deny") return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `saw guard: ${who.verdict.reason}` } };
   const config = who.config;
+  // verify.max_review_rounds: a reviewer at its cap isn't launched again until the owner reopens or waives it.
+  if (["Agent", "Task"].includes(input.tool_name ?? "") && signedMode(config)) {
+    const check = reviewerCheck(t?.subagent_type);
+    const task = check ? currentTask(cwd) : undefined;
+    if (check && task && capReached(cwd, config, task, check)) {
+      return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `saw guard: ${check} has used its review rounds (verify.max_review_rounds) without a pass.${capQuestion([check], cwd)}` } };
+    }
+  }
   const edit = ["Edit", "Write", "MultiEdit", "NotebookEdit"].includes(input.tool_name ?? "");
   const wrongModel = ["Agent", "Task"].includes(input.tool_name ?? "") && t ? guardAgent(config, t) : undefined;
   const g: Verdict = input.tool_name === "Bash" && typeof t?.command === "string"
