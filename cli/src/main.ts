@@ -54,7 +54,7 @@ import { verifyMode } from "./verify-guard";
 import { withGitMemo, acceptanceLine, acceptanceProblem, addAcceptance, currentTask, endTask, gate, gitStatusHash, isSawProject, markUntaskedEdit, noteUnverifiedExit, noChecksWarning, pickTier, recordCheck, recordVerifiedTree, reclassifyTask, retierTask, reviewEvidence, statusProblems, setPhase, staleMessage, staleTask, startTask, storedTreeHash, storeTreeHash, takeUnverifiedExit, taskReport, writeStatusFile, taskStatus, taskSkills, taskSteps, type Status, editOpensProvisional, openProvisional, linkFeature } from "./task";
 import { routingMode } from "./routing-guard";
 import { subagentHook } from "./subagent";
-import { reviewerStarted, reviewerStopped, signedMode, signReview, stopReviewsFromPrompt, waiveReview } from "./signed-review";
+import { reviewerStarted, reviewerStopped, signedMode, signReview, stopReviewsFromPrompt, waiveReviews } from "./signed-review";
 import { syncBranchTypes, syncPermissionRules, syncStopCap } from "./sync-rules";
 import { patchToml, readToml, stringifyToml } from "./toml";
 import { applyProfile, parseProfiles } from "./profiles";
@@ -111,7 +111,7 @@ ${API_USAGE}
   outline <file>                     signatures with line numbers (when Trail is off)
   task retier <tier>                 change the open task's tier (keeps its checks; never below what the diff needs)
   task reclassify --tier <t> --playbook <p>   fix a task opened from the prompt (once per task)
-  task waive <check> --reason "<why>"    owner only: skip a check (code_review, test...) on this task; it counts toward Verified; the agent can't run it
+  task waive <check>... --reason "<why>"    owner only: skip a check (code_review, test...) on this task; it counts toward Verified; the agent can't run it
   task end [--tokens <n>] [--reason "<why>"]   close the task and append its metrics (.saw/metrics.jsonl); --reason is required unless it is Verified
   dashboard [--serve [--port <n>]]   write the static metrics page (and the Obsidian note if set); --serve: live page on 127.0.0.1
   adoption [--features] [--since <days>] [--json] is the workflow used? (--features: trigger count per feature and mod) tasks opened vs Stops, denials, unverified exits, tiers
@@ -1504,9 +1504,10 @@ function taskCommand(cwd: string, config: Table, args: Args): number {
     }
     // Owner only: waiveReview refuses inside Claude Code or without a terminal.
     if (sub === "waive" && name) {
-      waiveReview(cwd, task, name, args.values.reason ?? "");
-      logEvent(cwd, config, "warn", "review.waived", `owner waived ${name}: ${args.values.reason}`, { check: name });
-      console.log(`waived ${name} for this task: ${String(args.values.reason).trim()}`);
+      const checks = args.positional.slice(2);
+      waiveReviews(cwd, task, checks, args.values.reason ?? "");
+      for (const c of checks) logEvent(cwd, config, "warn", "review.waived", `owner waived ${c}: ${args.values.reason}`, { check: c });
+      console.log(`waived ${checks.join(", ")} for this task: ${String(args.values.reason).trim()}`);
       return 0;
     }
     if (sub === "record" && name && (status === "pass" || status === "fail")) {

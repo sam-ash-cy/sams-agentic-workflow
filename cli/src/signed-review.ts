@@ -239,6 +239,15 @@ export function waiveReview(cwd: string, task: Task, check: string, reason: stri
   recordWaiver(cwd, task, check, reason);
 }
 
+// saw task waive <check> [<check>...]: several at once, all checked before any is written.
+export function waiveReviews(cwd: string, task: Task, checks: string[], reason: string, ctx = { tty: !!process.stdin.isTTY, env: process.env as Record<string, string | undefined> }): void {
+  const notOwner = ownerTerminal(ctx);
+  if (notOwner) throw new Error(notOwner);
+  if (!checks.length) throw new Error("name at least one check to waive");
+  for (const c of checks) if (!CHECK_NAME.test(c)) throw new Error(`"${c}" is not a check name (one of the task's checks, e.g. ${REVIEW_CHECKS[0]} or test)`);
+  for (const c of checks) recordWaiver(cwd, task, c, reason);
+}
+
 // The owner's own prompt (UserPromptSubmit: typed by the owner, never by the agent) saying
 // to stop or skip the reviews waives every review on the open task, and tells the agent to
 // stop its reviewers and ask once whether to skip them for good.
@@ -305,7 +314,41 @@ export function reviewRounds(cwd: string, task: Task, check: string): { rounds: 
 export function signedVerdict(cwd: string, task: Task, check: string): "pass" | "fail" | "stale" | undefined {
   const latest = signedReviews(cwd, task).filter((r) => r.check === check).pop();
   if (!latest) return undefined;
-  return latest.tree === treeHash(cwd) ? latest.verdict : "stale";
+  const now = treeHash(cwd);
+  if (latest.tree === now) return latest.verdict;
+  return cosmeticOnly(cwd, latest.tree, now) ? latest.verdict : "stale";
+}
+
+// Line endings and a leading BOM don't change what a reviewer read. Other whitespace can
+// (markdown hard breaks, string literals, Makefiles), so it still counts as a change.
+// Only CRLF folds: a lone CR isn't a line break to a shell.
+// Blobs are read as latin1 (one char per byte), so the comparison is byte-exact: no
+// UTF-8 decoding folds two different invalid bytes into the same U+FFFD.
+const normalise = (s: string): string => s.replace(/^\xEF\xBB\xBF/, "").replace(/\r\n/g, "\n");
+
+// True when two reviewed trees differ only cosmetically: the same files, each equal once
+// normalised. Anything else (a file added or removed, a binary, too many files) is a change.
+export function cosmeticOnly(cwd: string, from: string, to: string, maxFiles = 50): boolean {
+  if (!from.startsWith("tree:") || !to.startsWith("tree:")) return false;
+  const a = from.slice(5);
+  const b = to.slice(5);
+  const git = (args: string[]) => spawnSync("git", args, { cwd, encoding: "latin1", windowsHide: true, timeout: 15000, maxBuffer: 16 * 1024 * 1024 });
+  // --raw: ":<old mode> <new mode> <old sha> <new sha> <status>\t<path>".
+  const diff = git(["diff-tree", "-r", "--no-renames", "--raw", a, b]);
+  if (diff.status !== 0) return false;
+  const lines = diff.stdout.split("\n").filter(Boolean);
+  if (!lines.length || lines.length > maxFiles) return false;
+  for (const line of lines) {
+    const [meta, path] = line.split("\t");
+    const [oldMode, newMode, , , status] = (meta ?? "").replace(/^:/, "").split(" ");
+    // A mode change (say, made executable) is a real change.
+    if (status !== "M" || !path || oldMode !== newMode) return false;
+    const before = git(["cat-file", "blob", `${a}:${path}`]);
+    const after = git(["cat-file", "blob", `${b}:${path}`]);
+    if (before.status !== 0 || after.status !== 0 || before.stdout.includes("\0") || after.stdout.includes("\0")) return false;
+    if (normalise(before.stdout) !== normalise(after.stdout)) return false;
+  }
+  return true;
 }
 
 export interface Reviewers {
