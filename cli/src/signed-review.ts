@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve as resolvePath } from "node:path";
 import type { Table } from "./defaults";
 import { logEvent } from "./events";
 import { keyedDigest, sameDigest } from "./review-session";
@@ -46,6 +46,8 @@ export interface Finding {
 export interface Verdict {
   verdict: "pass" | "fail";
   findings: Finding[];
+  // The checkout reviewed, when it isn't the launching session's folder (a sibling worktree).
+  checkout?: string;
 }
 
 // The reviewer's final JSON verdict: the last {...} in the message with a pass or
@@ -57,7 +59,7 @@ export function parseVerdict(message: unknown): Verdict | undefined {
   if (bare >= 0) candidates.push(message.slice(bare));
   for (const text of candidates.reverse()) {
     try {
-      const v = JSON.parse(text) as { verdict?: unknown; findings?: unknown };
+      const v = JSON.parse(text) as { verdict?: unknown; findings?: unknown; checkout?: unknown };
       if (v.verdict !== "pass" && v.verdict !== "fail") continue;
       const findings = (Array.isArray(v.findings) ? v.findings : [])
         .filter((f): f is Finding => typeof f === "object" && f !== null && Number((f as Finding).confidence) >= MIN_CONFIDENCE)
@@ -68,7 +70,8 @@ export function parseVerdict(message: unknown): Verdict | undefined {
           line: typeof f.line === "number" && Number.isInteger(f.line) ? f.line : undefined,
           evidence: typeof f.evidence === "string" ? oneLine(f.evidence, 500) : undefined,
         }));
-      return { verdict: v.verdict, findings };
+      const checkout = typeof v.checkout === "string" && v.checkout.trim() ? oneLine(v.checkout.trim(), 500) : undefined;
+      return checkout ? { verdict: v.verdict, findings, checkout } : { verdict: v.verdict, findings };
     } catch {
       // Not JSON (or a truncated block): try the one before.
     }
@@ -142,8 +145,7 @@ export function signReview(
   input: { agent_type?: unknown; agent_id?: unknown; last_assistant_message?: unknown; agent_transcript_path?: unknown },
 ): SignedReview | undefined {
   const check = reviewerCheck(input.agent_type);
-  const task = currentTask(cwd);
-  if (!check || !task) return undefined;
+  if (!check) return undefined;
   const agent = String(input.agent_type);
   const transcript = typeof input.agent_transcript_path === "string" ? input.agent_transcript_path : "";
   // No readable transcript, no check that the reviewer stayed read-only: not signed.
@@ -163,9 +165,41 @@ export function signReview(
     v = parseVerdict(handbackMessage(transcript));
   }
   if (!v) {
-    logEvent(cwd, config, "warn", "review.unsigned", `${agent} ended without a JSON verdict, so ${check} isn't signed`, { agent });
+    if (currentTask(cwd)) logEvent(cwd, config, "warn", "review.unsigned", `${agent} ended without a JSON verdict, so ${check} isn't signed`, { agent });
     return undefined;
   }
+  // A reviewer launched here may have reviewed a sibling worktree; sign it there.
+  const target = reviewTarget(cwd, v.checkout, transcript);
+  if (!target) {
+    logEvent(cwd, config, "warn", "review.unsigned", `${agent} named checkout ${v.checkout}, which isn't a worktree of this repo it looked at, so ${check} isn't signed`, { agent });
+    return undefined;
+  }
+  return signIn(target, config, check, agent, input, transcript, v);
+}
+
+const normPath = (p: string): string => resolvePath(p).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+const gitCommonDir = (cwd: string): string | undefined => {
+  const p = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd, encoding: "utf8", windowsHide: true, timeout: 15000 });
+  return p.status === 0 ? normPath(p.stdout.trim()) : undefined;
+};
+
+// The checkout a verdict is for: cwd, or the worktree the verdict names when it shares
+// cwd's repository and the reviewer's transcript shows it worked there. undefined: refuse.
+function reviewTarget(cwd: string, checkout: string | undefined, transcript: string): string | undefined {
+  if (!checkout || normPath(checkout) === normPath(cwd)) return cwd;
+  if (!existsSync(checkout)) return undefined;
+  const common = gitCommonDir(cwd);
+  if (!common || gitCommonDir(checkout) !== common) return undefined;
+  const seen = readFileSync(transcript, "utf8").replace(/\\\\/g, "/").replace(/\\/g, "/").toLowerCase();
+  const want = normPath(checkout);
+  // Git Bash spells C:/x as /c/x.
+  const bash = want.replace(/^([a-z]):/, "/$1");
+  return seen.includes(want) || seen.includes(bash) ? resolvePath(checkout) : undefined;
+}
+
+function signIn(cwd: string, config: Table, check: string, agent: string, input: { agent_id?: unknown }, transcript: string, v: Verdict): SignedReview | undefined {
+  const task = currentTask(cwd);
+  if (!task) return undefined;
   // verify.max_review_rounds: past the cap a verdict no longer counts; the owner decides.
   if (capReached(cwd, config, task, check)) {
     logEvent(cwd, config, "warn", "review.capped", `${agent} ran past the ${check} review cap, so its verdict isn't recorded: the owner reopens or waives`, { agent, check });

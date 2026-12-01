@@ -200,3 +200,48 @@ test("assisted keeps the v1 evidence mode", () => {
   const { config } = repo();
   expect(flatten(config)["verify.require_review_evidence"]).toBe("off");
 });
+
+// A reviewer subagent launched from the main checkout can review a sibling worktree:
+// its verdict names that checkout and is signed there, if the reviewer looked at it.
+function worktreePair(): { main: string; wt: string; config: ReturnType<typeof resolve>["config"] } {
+  const { cwd: main, config } = repo();
+  const wt = join(main, "..", `wt-${Math.random().toString(36).slice(2)}`);
+  git(main, "worktree", "add", "-q", "-b", "feat/y", wt);
+  return { main, wt, config };
+}
+const lookedAt = (cwd: string, path: string): string => {
+  const t = transcript(cwd);
+  appendFileSync(t, JSON.stringify({ message: { content: [{ type: "tool_use", name: "Bash", input: { command: `git -C ${path} diff` } }] } }) + "\n");
+  return t;
+};
+const named = (verdict: string, checkout: string): string =>
+  "Reviewed.\n```json\n" + JSON.stringify({ verdict, findings: [], checkout }) + "\n```";
+
+test("a verdict naming a sibling worktree is signed in that worktree", () => {
+  const { main, wt, config } = worktreePair();
+  startTask(wt, "standard", "feature");
+  const s = signReview(main, config, { agent_type: "code-reviewer", agent_id: "r1", last_assistant_message: named("pass", wt), agent_transcript_path: lookedAt(main, wt) });
+  expect(s?.verdict).toBe("pass");
+  expect(signedReviews(wt, currentTask(wt)!).map((r) => r.check)).toEqual(["code_review"]);
+  expect(existsSync(join(main, ".saw", "signed-reviews.jsonl"))).toBe(false);
+});
+
+test("a named checkout is refused when the reviewer never looked at it", () => {
+  const { main, wt, config } = worktreePair();
+  startTask(wt, "standard", "feature");
+  expect(signReview(main, config, { agent_type: "code-reviewer", last_assistant_message: named("pass", wt), agent_transcript_path: transcript(main) })).toBeUndefined();
+  expect(signedReviews(wt, currentTask(wt)!)).toEqual([]);
+});
+
+test("a named checkout from another repository is refused", () => {
+  const { main, config } = worktreePair();
+  const other = repo().cwd;
+  startTask(other, "standard", "feature");
+  expect(signReview(main, config, { agent_type: "code-reviewer", last_assistant_message: named("pass", other), agent_transcript_path: lookedAt(main, other) })).toBeUndefined();
+  expect(signedReviews(other, currentTask(other)!)).toEqual([]);
+});
+
+test("reviewer agents say to name the checkout they reviewed", () => {
+  for (const name of ["code-reviewer", "security-reviewer", "scope-reviewer", "data-reviewer", "port-reviewer"])
+    expect(readFileSync(join(import.meta.dir, "..", "..", "agents", `${name}.md`), "utf8")).toContain('"checkout"');
+});
