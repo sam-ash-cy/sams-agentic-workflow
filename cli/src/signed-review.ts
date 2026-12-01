@@ -488,6 +488,8 @@ function readOnlyCommand(segment: string): boolean {
     // match prefixes: --o* (output, open-files-in-pager), --ext*, --textc*, and -O.
     return READ_GIT.includes(sub ?? "") && !args.some((a) => /^--(o|ext|textc)|^-[A-Za-z]*O/.test(a));
   }
+  // bun's runner on named files: still no flags (--preload runs code).
+  if (cmd === "bun" && args[0] === "test") return !args.slice(1).some((a) => a.startsWith("-"));
   // The project's own test script, by name; no --preload or other runner flags.
   if (cmd === "bun" || cmd === "npm" || cmd === "pnpm" || cmd === "yarn") return args[0] === "run" && /^test(:[\w-]+)?$/.test(args[1] ?? "") && !args.slice(2).some((a) => a.startsWith("-"));
   // sed can run commands (e) and write files (w): reviewers read with the Read tool instead.
@@ -497,7 +499,7 @@ function readOnlyCommand(segment: string): boolean {
   // Moving around changes nothing; the commands after it are checked on their own.
   if (cmd === "cd" || cmd === "pushd" || cmd === "popd") return true;
   // saw's read-only views; record, set, sync and the rest write state.
-  if (cmd === "saw") return (args[0] === "task" && args[1] === "status") || (args[0] === "config" && ["get", "show"].includes(args[1] ?? "")) || args[0] === "outline";
+  if (cmd === "saw") return (args[0] === "run" && args[1] === "test" && args.length === 2) || (args[0] === "task" && args[1] === "status") || (args[0] === "config" && ["get", "show"].includes(args[1] ?? "")) || args[0] === "outline";
   return READ_COMMANDS.includes(cmd);
 }
 export function readOnlyShell(command: string): boolean {

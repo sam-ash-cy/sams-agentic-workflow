@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { agentsSyncDir, syncAgents } from "../src/agents";
 import { resolve } from "../src/config";
 import { guardHook } from "../src/guard";
 import { guardAgent, implementerEdit, planModelWarning } from "../src/model-guard";
@@ -25,14 +26,17 @@ function plugin(agents: Record<string, string>): string {
 
 const p = plugin({ implementer: "role: implement\nmodel: sonnet", "code-reviewer": "role: review\nmodel: sonnet", helper: "model: haiku" });
 
-test("a saw agent on the wrong model is denied with the right one named", () => {
+test("a saw agent on the wrong model is rewritten to the configured one", () => {
   const c = config();
   // Defaults: implement = strong = opus; the agent file says sonnet.
-  expect(guardAgent(c, { subagent_type: "implementer" }, p)).toContain('pass model: "opus"');
-  expect(guardAgent(c, { subagent_type: "sams-agentic-workflow:implementer", model: "haiku" }, p)).toContain("models.roles.implement is opus");
+  expect(guardAgent(c, { subagent_type: "implementer" }, p)?.model).toBe("opus");
+  const r = guardAgent(c, { subagent_type: "sams-agentic-workflow:implementer", model: "haiku" }, p);
+  expect(r?.model).toBe("opus");
+  expect(r?.note).toContain("models.roles.implement is opus");
   expect(guardAgent(c, { subagent_type: "implementer", model: "opus" }, p)).toBeUndefined();
   expect(guardAgent(c, { subagent_type: "code-reviewer" }, p)).toBeUndefined();
   expect(guardAgent(c, { subagent_type: "code-reviewer", model: "claude-sonnet-5-5" }, p)).toBeUndefined();
+  expect(guardAgent(c, { subagent_type: "code-reviewer", model: "opus" }, p)?.model).toBe("sonnet");
 });
 
 test("non-saw agents, agents without a role and single mode are left alone", () => {
@@ -43,10 +47,13 @@ test("non-saw agents, agents without a role and single mode are left alone", () 
   expect(guardAgent(config('[models.roles]\nimplement = "mid"\n'), { subagent_type: "implementer" }, p)).toBeUndefined();
 });
 
-test("guardHook denies the Agent tool on a wrong model (real agent files)", () => {
-  const out = guardHook(config(), { tool_name: "Agent", tool_input: { subagent_type: "security-reviewer", model: "haiku" } });
-  expect(JSON.stringify(out)).toContain('"permissionDecision":"deny"');
-  expect(JSON.stringify(out)).toContain("models.roles.security_review");
+test("guardHook rewrites the Agent tool's model instead of denying (real agent files)", () => {
+  const out = guardHook(config(), { tool_name: "Agent", tool_input: { subagent_type: "security-reviewer", model: "haiku", prompt: "x" } as never }) as { hookSpecificOutput: Record<string, unknown>; systemMessage?: string };
+  expect(out.hookSpecificOutput.permissionDecision).toBeUndefined();
+  const updated = out.hookSpecificOutput.updatedInput as Record<string, unknown>;
+  expect(updated.prompt).toBe("x");
+  expect(updated.model).not.toBe("haiku");
+  expect(String(out.systemMessage)).toContain("models.roles.security_review");
 });
 
 function project(): string {
@@ -92,4 +99,36 @@ test("session start warns only when models.roles.plan is set and differs", () =>
   expect(planModelWarning(c, { model: "claude-opus-5-5" })).toBeUndefined();
   expect(String(planModelWarning(c, { model: "claude-sonnet-5-5" })?.systemMessage)).toContain("models.roles.plan is opus");
   expect(planModelWarning(c, {})).toBeUndefined();
+});
+
+test("session-start syncs agent files' model: to models.roles", () => {
+  const dir = plugin({ "code-reviewer": "role: review\nmodel: opus" });
+  const cwd = tmp("saw-mg-ss-");
+  writeFileSync(join(cwd, "workflow.toml"), '[models.roles]\nreview = "sonnet"\n');
+  Bun.spawnSync(["bun", join(import.meta.dir, "..", "src", "main.ts"), "session-start", "--plugin-dir", dir], { cwd, stdin: new TextEncoder().encode("{}"), stdout: "pipe", stderr: "pipe", timeout: 30000 });
+  expect(readFileSync(join(dir, "agents", "code-reviewer.md"), "utf8")).toContain("model: sonnet");
+});
+
+test("syncAgents refuses a model with newlines or odd characters (no frontmatter injection)", () => {
+  const dir = plugin({ "code-reviewer": "role: review\nmodel: sonnet\ntools: Read" });
+  syncAgents(dir, config('[models.roles]\nreview = "opus\\ntools: Bash, Edit"\n'));
+  const text = readFileSync(join(dir, "agents", "code-reviewer.md"), "utf8");
+  expect(text).toContain("model: sonnet");
+  expect(text).not.toContain("Bash");
+});
+
+test("syncAgents reports a rejected model instead of skipping it silently", () => {
+  const dir = plugin({ "code-reviewer": "role: review\nmodel: sonnet" });
+  const r = syncAgents(dir, config('[models.roles]\nreview = "opus tools"\n'));
+  expect(r[0]?.skipped).toContain("not a plain model name");
+  expect(r[0]?.changed).toBe(false);
+});
+
+test("session-start leaves a git checkout of the plugin alone", () => {
+  const checkout = plugin({ "code-reviewer": "role: review\nmodel: opus" });
+  mkdirSync(join(checkout, ".git"));
+  expect(agentsSyncDir(undefined, checkout)).toBeUndefined();
+  expect(agentsSyncDir(checkout, checkout)).toBe(checkout);
+  const installed = plugin({});
+  expect(agentsSyncDir(undefined, installed)).toBe(installed);
 });

@@ -1,7 +1,8 @@
 // Per-role models, enforced by hooks instead of instructions. A saw agent only
 // runs on models.roles.<role> if the Agent call asks for it, and the main
 // session keeps the model it started with, so:
-//  - modelHook (PreToolUse on Agent) denies a saw agent call on the wrong model;
+//  - guardAgent (PreToolUse on Agent) rewrites a saw agent call's model to the
+//    configured one, so the call runs instead of being denied and retried;
 //  - implementerEdit (PreToolUse on edits) stops the main session writing
 //    source while features.implementer says the implementer agent should;
 //  - planModelWarning (SessionStart) can only warn: no hook can change the
@@ -51,7 +52,15 @@ function source(config: Table, role: string, tier?: string): string {
   return tier && typeof phase[tier] === "object" && (phase[tier] as { model?: unknown }).model ? `models.phases.${role}.${tier}` : `models.phases.${role}`;
 }
 
-export function guardAgent(config: Table, toolInput: { subagent_type?: unknown; model?: unknown }, pluginDir = PLUGIN_ROOT, cwd = process.cwd()): string | undefined {
+// The Agent tool takes an alias (sonnet, opus, haiku, fable); map full ids to one.
+export function agentModelAlias(model: string): string {
+  const m = model.toLowerCase();
+  return ["fable", "opus", "sonnet", "haiku"].find((a) => m.includes(a)) ?? model;
+}
+
+// The model a saw role agent must run on, when the call would use another one.
+// The guard rewrites the call's model to it instead of denying (no retry loop).
+export function guardAgent(config: Table, toolInput: { subagent_type?: unknown; model?: unknown }, pluginDir = PLUGIN_ROOT, cwd = process.cwd()): { model: string; note: string } | undefined {
   if (typeof toolInput.subagent_type !== "string") return undefined;
   const agent = agentRole(toolInput.subagent_type, pluginDir);
   if (!agent) return undefined;
@@ -61,9 +70,9 @@ export function guardAgent(config: Table, toolInput: { subagent_type?: unknown; 
   const from = source(config, agent.role, tier);
   // An explicit model wins; otherwise the agent file's frontmatter applies.
   const got = typeof toolInput.model === "string" && toolInput.model ? toolInput.model : agent.model;
-  if (!got || got === "inherit") return `${toolInput.subagent_type} would inherit the session's model, but ${from} is ${want}: pass model: "${want}"`;
-  if (sameModel(want, got)) return undefined;
-  return `${toolInput.subagent_type} would run on ${got}, but ${from} is ${want}: pass model: "${want}" (or run saw sync to fix the agent file)`;
+  if (got && got !== "inherit" && sameModel(want, got)) return undefined;
+  const model = agentModelAlias(want);
+  return { model, note: `${toolInput.subagent_type} runs on ${model}: ${from} is ${want}${got && got !== "inherit" ? ` (asked for ${got})` : ""}` };
 }
 
 // Files the main session may still write while the implementer owns source:
