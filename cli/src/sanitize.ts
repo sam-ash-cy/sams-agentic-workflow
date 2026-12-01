@@ -41,6 +41,21 @@ const EMAIL = /\b[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+\.)+([A-Za-z]{2,})\b/g;
 const NOT_TLD = new Set(["md", "ts", "js", "json", "toml", "yml", "yaml", "sh", "ps1", "txt", "mdc", "lock", "html", "css"]);
 const SAFE_EMAIL = /(?:^noreply@|@users\.noreply\.github\.com$|@example\.(?:com|org|net)$|@anthropic\.com$)/i;
 
+// The labels of the secret patterns a text matches ([] when none): the bus (plan 02)
+// refuses a message body that matches any of them.
+export const secretLabels = (text: string): string[] => SECRETS.filter(([, re]) => re.test(text)).map(([label]) => label);
+
+const global = (re: RegExp): RegExp => new RegExp(re.source, re.flags.includes("g") ? re.flags : re.flags + "g");
+
+// A copy of text safe to export (the github mirror, saw msg thread --export): secrets,
+// home paths and email addresses replaced by placeholders.
+export function redactText(text: string): string {
+  let out = text;
+  for (const [, re] of SECRETS) out = out.replace(global(re), "[secret]");
+  for (const re of PATHS) out = out.replace(global(re), "[path]");
+  return out.replace(EMAIL, (match, _host, tld: string) => (NOT_TLD.has(tld.toLowerCase()) || SAFE_EMAIL.test(match) ? match : "[email]"));
+}
+
 // Names too generic to flag (they show up as plain words or CI users).
 const GENERIC = new Set(["runner", "root", "user", "admin", "administrator", "runneradmin", "github", "ubuntu", "test"]);
 

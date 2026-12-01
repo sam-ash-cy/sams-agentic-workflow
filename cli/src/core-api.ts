@@ -19,6 +19,11 @@ export type { Table, Value } from "./defaults";
 export { parseToml } from "./toml";
 export { writeShaped } from "./routing-guard";
 export { businessFor } from "./config";
+// The bus and board (plan 02) and the dispatcher (plan 03).
+export { logEvent } from "./events";
+export { redactText, secretLabels } from "./sanitize";
+export { branchSettings } from "./branch";
+export { claudeArgv, disallowed, parseSession, type Session } from "./headless";
 
 export const API_USAGE = "  api task|checks|review|guard|handoff --json   core state as JSON for the org module (guard reads a hook payload on stdin)";
 

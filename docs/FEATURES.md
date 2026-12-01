@@ -142,6 +142,31 @@ Roles, teams and processes as files, a business layer, and identity in the guard
 | `saw org enable \| disable [--scope ...]`: turn the org module on or off | off | `org.enabled` | |
 | `saw api task\|checks\|review\|guard\|handoff --json`: core state as JSON, the stable interface the org (or any tool) calls; `CORE_API_VERSION` 1 | manual | | |
 
+## Bus and board (2.0.0-beta.3)
+
+Messages and work items that last without an agent running. Details: [COMMANDS.md](COMMANDS.md#bus-and-board-keys-200-beta3).
+
+| Feature | Default | Key | Needs |
+|---|---|---|---|
+| Work board: items under `.saw/org/board/`, compare-and-swap on `rev`, claims as leases; `saw board add\|list\|show\|claim\|release\|move` | on (used when called) | `board.lease_minutes` | |
+| Gates on `saw board move`: the stage's gate evidence and the next stage's artifacts, the missing one named | on | | a process file |
+| Message bus: threads under `.saw/org/threads/`, inboxes by role, team and topic; `saw msg send\|inbox\|ack\|thread` | on (used when called) | | |
+| Send checks: secret patterns, trust no higher than the origin, handoff artifacts; escalations up `reports_to` to `human`; architectural decisions as ADR drafts | on | | |
+| Git transport on the orphan `saw-org` branch, never main (nor a branch holding anything but the bus); push through autonomy; pulled items and messages checked, remote human evidence dropped | off (`fs`) | `bus.transport`, `bus.branch` | git remote |
+| GitHub mirror: one issue per thread, redacted bodies, replies read back as external | off | `features.bus_github`, `autonomy.actions.bus_post` | `gh` |
+| Retention: threads of done items pruned, with a tombstone every transport carries so peers settle the same way | 90 days | `bus.retention_days` | |
+
+## Dispatcher and runners (2.0.0-beta.4)
+
+Work on the board gets picked up by the right role, locally. Code in `packages/org/` (the org module layout of ADR 0005); core runs its CLI as a separate process. Details: [COMMANDS.md](COMMANDS.md#dispatcher-keys-200-beta4).
+
+| Feature | Default | Key | Needs |
+|---|---|---|---|
+| `saw org tick\|run\|stop\|status`: claim ready items for their stage owner, start the role's runner with an assignment, collect results | on (used when called) | `org.max_concurrent`, `org.tick_seconds` | roles and a process |
+| Budgets per role, team and business, hard stop at the cap | no caps | `budget.usd_per_day` (role), `budget_usd` (team), `org.budget_usd` | |
+| Crash handling: release, retry, then block and escalate | 2 retries | `org.max_retries` | |
+| Runners: `worktree`, `session` (headless `claude -p`), `subagent` (queued for the session) | worktree | `runners.default`, `runners.<id>.enabled`, role `runner` | `claude` CLI for headless |
+
 ## Mods
 
 Add-ons, each its own plugin in this marketplace: `claude plugin install <name>@sams-agentic-workflow`. The bootstrap and `/workflow-setup` install `dashboard-pane` for everyone, and `saw doctor` reports it missing as a problem. The rest are optional.

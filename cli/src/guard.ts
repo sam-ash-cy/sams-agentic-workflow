@@ -21,6 +21,8 @@ type Verdict = { decision: Decision; reason: string } | undefined;
 
 const SPAWN = /\bclaude\s+(-p|--print)\b/;
 const WORKTREE = /\bgit\s+worktree\s+add\b/;
+// saw org tick|run starts claude -p sessions and worktrees through its runners (plan 03 H1).
+const ORG_DISPATCH = /\b(saw|main\.ts)\b[^;|&\n]*\borg\s+(tick|run)\b/;
 
 // Shell commands that count as each autonomy action.
 const ACTIONS: Record<string, RegExp> = {
@@ -30,8 +32,13 @@ const ACTIONS: Record<string, RegExp> = {
   add_dependency: /\b(bun|npm|pnpm|yarn)\s+(add|install|i)\s+\S|\bcomposer\s+require\b|\bpip\s+install\s+\S|\bcargo\s+add\b/,
   // A new headless Claude session.
   spawn_sessions: SPAWN,
+  // The dispatcher's runners: at the spawn_sessions level.
+  spawn_org: ORG_DISPATCH,
   // The [review_session] sub-session; one after the other, so features.parallel_sessions doesn't apply.
   spawn_review: /\b(saw|main\.ts)\s+review-session\s+run\b(?!.*--dry-run)/,
+  // The bus (plan 02): pushing the saw-org branch, and posting to the github mirror.
+  bus_push: /\b(saw|main\.ts)\s+bus\s+sync\b[^;|&\n]*\s--push\b/,
+  bus_post: /\b(saw|main\.ts)\s+bus\s+sync\b[^;|&\n]*\s--post\b/,
 };
 
 // verify.mode hard holds these until the open task is Verified (verify-guard.ts).
@@ -49,6 +56,20 @@ const EXISTS_ONLY = /^(ls|test|\[)( [^;|&<>`$]*)?$/;
 // The agent editing its own guardrails: saw config set|unset of a guard key,
 // or a shell write to a settings layer. Always the user's call.
 const CONFIG_EDIT = /\b(saw|main\.ts)\s+config\s+(set|unset)\s+(\S+\s+)*["']?((safety|autonomy|features|routing\.mode)\b|verify\.)/;
+// saw bus sync reads the --set override layer for its publish level, so a sync that
+// overrides a guard key (safety/autonomy/features/bus) would push or post without asking.
+// saw org tick|run reads it too, for its runners and org caps (plan 03 H1).
+const BUS_SYNC = /\b(saw|main\.ts)\b.*\bbus\s+sync\b/;
+const GUARD_SET = /--set[\s=]+["']?(safety|autonomy|features|bus)\./;
+const ORG_GUARD_SET = /--set[\s=]+["']?(safety|autonomy|features|bus|runners|org|board|branch)\./;
+const setsGuardKey = (s: string): boolean =>
+  s.split(/[;|&\n]/).some((part) => (BUS_SYNC.test(part) && GUARD_SET.test(part)) || (ORG_DISPATCH.test(part) && ORG_GUARD_SET.test(part)));
+// The bus signs as SAW_ROLE (or solo inside Claude Code): a saw bus command on a line that
+// sets, unsets or clears either variable (inline, env, env -u/-i, unset, $env:, Remove-Item
+// Env:, [Environment]::SetEnvironmentVariable) would act as another role (S2, plan 03 H2).
+const SAW_BUS_CMD = /\b(saw|main\.ts)\b[^;|&\n]*\b(board|msg|bus|org)\b/;
+const IDENTITY_ENV = /\b(SAW_ROLE|CLAUDECODE|CLAUDE_CODE_ENTRYPOINT)\b|(^|[\s;|&(])env\s+(-\S+\s+)*(-[a-zA-Z]*[iu]\b|--(ignore-environment|unset)\b|-(\s|$))/;
+const roleSpoof = (s: string): boolean => SAW_BUS_CMD.test(s) && IDENTITY_ENV.test(s);
 // The agent driving the settings dashboard's write API would edit its own guardrails without
 // asking. A command that sends a request to a loopback /api/ path, or sets the dashboard's
 // csrf header, is out; the page itself is for the user's browser. Only that: grepping the
@@ -151,12 +172,15 @@ export function guardCommand(config: Table, command: string, cwd = process.cwd()
   if (safety.no_secrets && SECRETS.test(full) && !EXISTS_ONLY.test(full)) return { decision: "deny", reason: "safety.no_secrets: don't read or copy secrets files in the session" };
   if (DASHBOARD_API.test(cmd)) return { decision: "deny", reason: "the settings dashboard's API is for your browser: ask the user to change the setting there, or use saw config set" };
   if (CONFIG_EDIT.test(full) || writesProjectSettings(full, cwd)) return { decision: "ask", reason: "changing workflow settings that guard the agent needs your approval" };
+  if (roleSpoof(full)) return { decision: "ask", reason: "setting or clearing SAW_ROLE or CLAUDECODE for a saw board/msg/bus/org command acts as another role: needs your approval" };
+  if (setsGuardKey(full)) return { decision: "ask", reason: "saw bus sync or saw org tick|run with --set of a guard, runner or org key needs your approval" };
   const features = (config.features ?? {}) as Record<string, boolean>;
+  if (!features.parallel_sessions && ORG_DISPATCH.test(cmd)) return { decision: "deny", reason: "features.parallel_sessions is off: saw org tick|run starts sessions" };
   if (!features.parallel_sessions && SPAWN.test(cmd)) return { decision: "deny", reason: "features.parallel_sessions is off: no new sessions" };
   if (!features.worktrees && WORKTREE.test(cmd)) return { decision: "deny", reason: "features.worktrees is off" };
   const autonomy = (config.autonomy ?? {}) as { level?: string; actions?: Record<string, string> };
   const actions = autonomy.actions ?? {};
-  const levels: Record<string, string | undefined> = { ...actions, push: strictest(safety.push, actions.push), spawn_review: actions.spawn_sessions };
+  const levels: Record<string, string | undefined> = { ...actions, push: strictest(safety.push, actions.push), bus_push: strictest(safety.push, actions.push), spawn_review: actions.spawn_sessions, spawn_org: actions.spawn_sessions };
   // verify.mode hard: nothing leaves the machine (or lands in history) from an unverified task.
   if (!skipVerify && VERIFIED_ONLY.some((a) => ACTIONS[a]!.test(cmd))) {
     const block = verifyBlock(config, cwd);

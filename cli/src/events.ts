@@ -19,6 +19,12 @@ export interface WorkflowEvent {
 
 export const eventsPath = (cwd: string): string => join(cwd, ".saw", "events.jsonl");
 
+// One JSON value as one line, in a single append (the event log). Thread files use their
+// own locked append in transport-fs.ts. Throws on a write error; callers decide.
+export function appendJsonLine(path: string, value: unknown): void {
+  appendFileSync(path, JSON.stringify(value) + "\n");
+}
+
 // Never throws: a broken log must not break the hook that called it.
 export function logEvent(cwd: string, config: Table, level: Level, kind: string, message: string, data?: Record<string, unknown>, now = new Date()): boolean {
   const logging = (config.logging ?? {}) as { enabled?: boolean; level?: Level };
@@ -26,7 +32,7 @@ export function logEvent(cwd: string, config: Table, level: Level, kind: string,
   const event: WorkflowEvent = { at: now.toISOString(), level, kind, message, ...(data ? { data } : {}) };
   try {
     mkdirSync(join(cwd, ".saw"), { recursive: true });
-    appendFileSync(eventsPath(cwd), JSON.stringify(event) + "\n");
+    appendJsonLine(eventsPath(cwd), event);
     return true;
   } catch {
     return false;

@@ -60,6 +60,10 @@
           "type": "boolean",
           "default": true
         },
+        "bus_github": {
+          "type": "boolean",
+          "default": false
+        },
         "retro": {
           "type": "boolean",
           "default": true
@@ -325,6 +329,10 @@
             "spawn_sessions": {
               "type": "string",
               "default": "ask"
+            },
+            "bus_post": {
+              "type": "string",
+              "default": "ask"
             }
           }
         }
@@ -367,6 +375,100 @@
         "default_process": {
           "type": "string",
           "default": "sdlc-v1"
+        },
+        "max_concurrent": {
+          "type": "number",
+          "default": 3
+        },
+        "tick_seconds": {
+          "type": "number",
+          "default": 60
+        },
+        "max_retries": {
+          "type": "number",
+          "default": 2
+        },
+        "budget_usd": {
+          "type": "number",
+          "default": 0
+        }
+      }
+    },
+    "runners": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "default": {
+          "type": "string",
+          "default": "worktree",
+          "enum": [
+            "worktree",
+            "session",
+            "subagent"
+          ]
+        },
+        "worktree": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            }
+          }
+        },
+        "session": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            }
+          }
+        },
+        "subagent": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            }
+          }
+        }
+      }
+    },
+    "bus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "transport": {
+          "type": "string",
+          "default": "fs",
+          "enum": [
+            "fs",
+            "git",
+            "github"
+          ]
+        },
+        "branch": {
+          "type": "string",
+          "default": "saw-org"
+        },
+        "retention_days": {
+          "type": "number",
+          "default": 90
+        }
+      }
+    },
+    "board": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lease_minutes": {
+          "type": "number",
+          "default": 30
         }
       }
     },

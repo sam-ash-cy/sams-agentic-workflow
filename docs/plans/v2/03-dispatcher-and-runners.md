@@ -53,8 +53,10 @@ Every runner sets `SAW_ROLE` and `SAW_ITEM`, so plan 01's guard applies. `RunRes
 
 ## Expected touch points
 
-New: `cli/src/org/{dispatcher,assignment,runner,runner-subagent,runner-session,runner-worktree}.ts`, `prompts/assignment.md`.
-Changed: `autopilot.ts`, `subagent.ts`, `sessions.ts`, `split.ts`, `branch.ts`, `model-guard.ts`, `metrics.ts`.
+As built (following PR #99 / ADR 0005's org-module layout):
+New: `packages/org/src/{core,dispatcher,assignment,budget,runner,runner-subagent,runner-session,runner-worktree,org,cli}.ts`, `packages/org/test/{dispatcher,org}.test.ts`, `prompts/assignment.md`, `cli/src/headless.ts` (claude argv and spawn, extracted from autopilot).
+Changed: `autopilot.ts` (imports headless.ts), `main.ts` (runs `packages/org/src/cli.ts` as a process for `org tick|run|stop|status`), `defaults.ts` (`[org]` and `[runners]` keys), `org/role.ts` (`max_concurrent`), `org/team.ts` (`budget_usd`).
+`packages/org/src/core.ts` is the org's one import seam into core, to repoint at `cli/src/core-api.ts` once PR #99 merges. Not yet done: autopilot as a thin preset over the dispatcher; `subagent.ts` calling `subagentStopped` on SubagentStop and the hook context surfacing `.saw/org/subagents.json`.
 
 ## Steps (failing test first for each)
 

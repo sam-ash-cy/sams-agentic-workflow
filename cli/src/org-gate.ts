@@ -25,7 +25,11 @@ export const ORG_USAGE = `  org enable | disable [--scope ...]   turn the opt-in
   org lint                           (org) check every role, team and process file, and each process graph`;
 
 // Commands that belong to the org module: core forwards them, or says the org is off.
-export const isOrgCommand = (command: string | undefined, sub?: string): boolean => ["role", "team", "process"].includes(command) || (command === "org" && sub === "lint");
+export const isOrgCommand = (command: string | undefined, sub?: string): boolean => ["role", "team", "process", ...RAW_ARGV].includes(command ?? "") || (command === "org" && ["lint", ...DISPATCH].includes(sub ?? ""));
+// The bus and board (plan 02) and the dispatcher (plan 03) parse their own flags: they get argv as typed.
+export const RAW_ARGV = ["board", "msg", "bus"];
+export const DISPATCH = ["tick", "run", "stop", "status"];
+export const rawOrgArgv = (command: string | undefined, sub?: string): boolean => RAW_ARGV.includes(command ?? "") || (command === "org" && DISPATCH.includes(sub ?? ""));
 
 const RANK = ["never", "ask", "propose", "allow"];
 

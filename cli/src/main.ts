@@ -60,7 +60,7 @@ import { patchToml, readToml, stringifyToml } from "./toml";
 import { applyProfile, parseProfiles } from "./profiles";
 import { aboutHook, aboutPaths, createAbout, type AboutScope } from "./about-me";
 import { catalog, changedFiles, figmaFallback, findSkills, installedNames, installSteps, isInstalled, missingSkillPlugins, offer, readState as readRecommendState, recommendHook, writeState } from "./recommend";
-import { forwardOrg, isOrgCommand, ORG_USAGE } from "./org-gate";
+import { forwardOrg, isOrgCommand, ORG_USAGE, rawOrgArgv } from "./org-gate";
 import { API_USAGE, coreApi } from "./core-api";
 
 // org.enabled: the work item a new task opens (plan 01), on org.default_process with the
@@ -79,6 +79,8 @@ const USAGE = `usage: saw <command>
   config unset <key> [--scope ...]
   explain <key>                      the value in every layer, which one won, and why one was ignored
 ${ORG_USAGE}
+  board | msg | bus ...              the org bus and board (plan 02; org module, org.enabled): saw board --help
+  org tick | run [--ticks N] | stop | status   the dispatcher (plan 03): pick ready items, run each role's agent, show what runs and why
 ${API_USAGE}
   profile list | show <name> | apply <name> [--dry-run]   merge a recommended profile (docs/COMMANDS.md) into the layers it names
   projects list | add <path> [--setup] | remove <path>   the projects saw knows about (~/.saw/projects.json); add scans the folder; remove only forgets it
@@ -437,7 +439,7 @@ export function run(argv: string[], cwdArg?: string): number {
     return 0;
   }
   // The org lives in packages/org (ADR 0005): core never imports it, only runs it.
-  if (isOrgCommand(command, sub)) return forwardOrg(args.positional, cwd, resolved.config);
+  if (isOrgCommand(command, sub)) return forwardOrg(rawOrgArgv(command, sub) ? argv.slice(argv.indexOf(command!)) : args.positional, cwd, resolved.config);
   if (command === "api") {
     if (!args.flags.has("--json")) return fail(`usage:\n${API_USAGE}`);
     const r = coreApi(sub, cwd, resolved.config, readStdin);

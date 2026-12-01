@@ -64,7 +64,22 @@ saw next
 | `saw role list \| show <id> \| new <id>` | Roles from the project (`roles/`), business, `~/.saw/roles/` and built-in scopes; nearest wins by id for prose and model, grants are intersected across all of them. `new` writes `roles/<id>.md`. |
 | `saw team list \| show <id>` | `teams/<id>.toml`: members, lead, process. |
 | `saw process show <id>` | `processes/<id>.toml`: stages, owners, gates and transitions. `sdlc-v1` is built in. |
+| `saw board` / `msg` / `bus` / `org tick\|run\|stop\|status` | Part of the org module (ADR 0005): saw core runs them in `packages/org` only when `org.enabled` is on (`saw org enable`); otherwise they exit 1. `org tick\|run` start sessions, so they follow `features.parallel_sessions`, `features.worktrees` and `autonomy.actions.spawn_sessions`. |
 | `saw org lint` | Checks every role, team and process file against its schema, and each process graph: unreachable stages, unknown owners, cycles with no gate. Exits 1 on a problem. |
+| `saw board add "<title>" [--kind goal\|epic\|item] [--parent <id>] [--process <p>] [--stage <s>] [--priority <n>] [--accept "<c>"]...` | A work item under `.saw/org/board/<id>.json`, at the process's start stage (default `org.default_process`), owned by that stage's role, `ready`. |
+| `saw board list [--state <s>] [--json] \| show <id>` | The board, by priority. An item whose lease expired reads as `ready` (a read writes nothing; the next write records it). |
+| `saw board claim <id> [--as <role>]` / `release <id>` | Take an item's lease for `board.lease_minutes`; the holder renews by claiming again. Of several claimers exactly one wins (compare-and-swap on `rev`); the rest exit 1. Release needs the holder. |
+| `saw board move <id> <stage> \| --state <state> [--as <role>]` | Change stage: only to one of the stage's `next`, only once its gate has passed (`check:<name>`, `review:<role>` or `human` evidence; `review:<role>` counts only when that role recorded it), and only if the next stage's `requires` artifacts are recorded. A refusal names the missing evidence or artifact. `--state done` needs the last stage's gate. |
+| `saw board evidence <id> <check> pass\|fail` / `artifact <id> <name> <path>` | What gates and handoffs check. `human` evidence is owner-only: refused inside Claude Code and with no terminal. `check:<name>` evidence is self-asserted by whoever records it; it isn't tied to `saw run` results. |
+| `saw msg send --to <role\|team:<id>\|topic:<id>\|human> --type <t> --body "<text>"` | Appends a message to a thread (`--thread`, or a new one) in `.saw/org/threads/`. Types: request, reply, handoff, decision, review, escalation, status. `--body-file` must be inside the project. Refused: an unknown sender or recipient, a body matching a secret pattern, `--trust internal` from an external origin (`SAW_ORIGIN=external`), a `handoff` without `--item` or with a missing artifact. `--type escalation` routes itself up `reports_to`, ending at `human`. `--type decision --architectural` also writes an ADR draft in `docs/decisions/`. Sending as `human` is owner-only. |
+| `saw msg inbox [--as <role>] [--json]` / `ack <msg-id>` | Unacked messages addressed to the role, a team it is on, or a topic it `subscribes` to (`--as human`: the human inbox). An ack clears a message for the role that acked it; acking `--as human` is owner-only. |
+| `saw msg thread <id> [--export]` | One thread, oldest first, with who acked what. `--export`: JSON lines with secrets, home paths and emails redacted. |
+| `saw bus sync [--push] [--post]` | Exchange the board and threads through `bus.transport`. `git`: the orphan `bus.branch` (never main), plumbing only, retries a non-fast-forward push; pushing follows `safety.push` and `autonomy.actions.push` (`--push` when they say ask). Whatever is pulled is checked first: malformed items and records, messages holding a secret, and human evidence this copy didn't already have are dropped; a pulled `from: human` message is `trust: external`. `github` (needs `features.bus_github`): one issue per thread; `--post` when `autonomy.actions.bus_post` says ask; whatever is read back is `trust: external` and from `github:<from>`, and pulled acks are dropped. |
+| `saw bus prune [--dry-run]` | Deletes threads whose items are all `done` for longer than `bus.retention_days` (also run by every sync), and records a tombstone in `.saw/org/pruned.json` so no peer merges them back. |
+| `saw org tick` | One dispatch pass, no model call: syncs the bus, collects finished runs (a crash releases the item; after `org.max_retries` crashes the item is blocked and an escalation is posted), then claims ready items for their stage owner and starts that role's runner with an assignment (`prompts/assignment.md`). Skips a role, team or business at its daily budget, and caps runs at `org.max_concurrent` and the role's `max_concurrent`. |
+| `saw org run [--ticks N]` | Ticks every `org.tick_seconds` until `saw org stop` (or N ticks). Clears an earlier stop. |
+| `saw org stop` | Halts dispatch, stops every run at a safe point and releases its item, so nothing stays claimed without a live run. |
+| `saw org status` | What is running (role, runner, since), waiting, and blocked with the reason (`blocked: budget`, `max_concurrent`, `runner ... unavailable`). |
 | `saw profile list` | The profiles in [Profiles](#profiles). |
 | `saw profile show <name>` | What a profile sets, per layer. |
 | `saw profile apply <name> [--dry-run]` | Merges a profile key by key into the layers it names. Safe to run twice. |
@@ -549,6 +564,36 @@ The org kernel ([plan 01](plans/v2/01-org-kernel.md)). With `org.enabled = false
 | `org.default_process` | `"sdlc-v1"` | The process new work items follow. `sdlc-v1` (built in, `packages/org/templates/processes/`) is the v1 tier paths. |
 
 Identity: `SAW_ROLE=<id>` in the environment of the Claude Code process (read by the guard hook, not from the command) applies that role's grants. A role's `autonomy.*` levels and `paths.write` globs intersect with the settings layers and can only tighten them: a role granting `push: auto` under `autonomy.actions.push = "ask"` resolves to `ask`. Globs that leave the project are dropped, and `[safety]` deny rules and the settings-file edit guard still apply: a role can add a denial but never lift one. An unknown `SAW_ROLE`, or one with a role file that fails to parse in any scope, denies anything that changes files. A shell write under a role with a restricted `paths.write` asks. `paths.read` is parsed but not enforced yet. Role, team and process files over 64 KB, or with unknown or prototype keys, or whose `id` doesn't match the file name, are rejected; a process has at most 100 stages. Schemas: `packages/org/schema/role.schema.json`, `team.schema.json`, `process.schema.json`. The org is an opt-in module (ADR 0005): `saw org enable` turns it on; with it off, a set `SAW_ROLE` denies file changes.
+
+### `[bus]` and `[board]` keys (2.0.0-beta.3)
+
+The message bus and work board ([plan 02](plans/v2/02-bus-and-board.md), [ADR 0003](decisions/0003-saw-org-orphan-branch.md)). Everything lives in `.saw/org/` (gitignored): one JSON file per item under `board/`, one append-only JSONL file per thread under `threads/`. Schemas: `schema/item.schema.json`, `schema/message.schema.json`.
+
+| Key | Default | What it does |
+|---|---|---|
+| `bus.transport` | `"fs"` | `fs`: local only. `git`: `saw bus sync` exchanges `.saw/org/` with `origin` on `bus.branch`. `github`: a mirror on issues, refused unless `features.bus_github` is on. |
+| `bus.branch` | `"saw-org"` | The orphan branch the git transport commits to. Refused when it is `main`, `master`, the base branch or the checked-out branch, or when its tip (local or on `origin`) holds anything besides `board/`, `threads/` and `pruned.json`. |
+| `bus.retention_days` | `90` | Threads whose items are all `done` are pruned this many days after the item's last change. `0` keeps them forever. Threads with no item are never pruned. |
+| `board.lease_minutes` | `30` | How long a claim lasts. Past it, the item is `ready` again for anyone. |
+| `features.bus_github` | `false` | Allows `bus.transport = "github"`. |
+| `autonomy.actions.bus_post` | `"ask"` | Posting to the github mirror: `allow` posts on every sync, `ask` and `propose` only with `saw bus sync --post` (which saw guard asks you about), `never` holds it. |
+
+`saw bus sync` refuses `--set` of a `safety.`, `autonomy.`, `features.` or `bus.` key, and saw guard asks about one, as it does about a `SAW_ROLE=`/`CLAUDECODE=` prefix on `saw board|msg|bus|org`.
+
+### Dispatcher keys (2.0.0-beta.4)
+
+| Key | Default | What it does |
+|---|---|---|
+| `org.max_concurrent` | `3` | The most agent runs at once. |
+| `org.tick_seconds` | `60` | Seconds between passes in `saw org run`. |
+| `org.max_retries` | `2` | Crashed runs of one item before it is blocked and escalated. |
+| `org.budget_usd` | `0` | The business's daily spend cap across roles, in USD. `0`: none. Roles cap themselves with `budget.usd_per_day`, teams with `budget_usd` in `teams/<id>.toml`. |
+| `runners.default` | `"worktree"` | The runner for a role whose file names none: `worktree` (headless `claude -p` in `.saw/worktrees/<item>` on branch `saw-org/<item>`), `session` (headless in this checkout) or `subagent` (queued in `.saw/org/subagents.json` for the current session). |
+| `runners.<id>.enabled` | `true` | A disabled runner is never picked; its roles show `runner <id> unavailable`. |
+
+A role file may also set `runner` and `max_concurrent`. Every run gets `SAW_ROLE` and `SAW_ITEM`, so the role's guard rules (plan 01) apply. Spend is recorded per run in `.saw/org/ledger.jsonl`.
+
+Pushing the git transport uses the stricter of `safety.push` and `autonomy.actions.push` (both `never` by default: sync commits to the local `saw-org` branch and holds the push). Item states: `ready`, `claimed`, `blocked`, `waiting_human`, `done`, `cancelled`; the transition table is `TRANSITIONS` in `cli/src/org/board.ts`. A secret in a message body (the patterns of `saw sanitize`, plus JWTs and URLs with credentials) refuses the send. Who acts: `SAW_ROLE` when set (`--as` and `--from` can't name another role); inside Claude Code without `SAW_ROLE`, `solo` (`--as` and `--from` can name only `solo`); otherwise `--as`/`--from`, else `human`. Bus and board events (`bus.*`, `board.*` in `.saw/events.jsonl`) are counted in each task's metric line as `bus`.
 
 ## Optional extras
 

@@ -497,7 +497,7 @@ test("saw org lint reports bad files, team members that don't exist and escaping
 
 test("[org] keys exist with safe defaults and descriptions", () => {
   const org = DEFAULTS.org as Record<string, unknown>;
-  expect(org).toEqual({ enabled: false, business: "", default_team: "", default_process: "sdlc-v1" });
+  expect(org).toEqual({ enabled: false, business: "", default_team: "", default_process: "sdlc-v1", max_concurrent: 3, tick_seconds: 60, max_retries: 2, budget_usd: 0 });
   for (const k of ["org.enabled", "org.business", "org.default_team", "org.default_process"]) expect(DESCRIPTIONS[k]).toBeTruthy();
 });
 

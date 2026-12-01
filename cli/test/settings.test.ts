@@ -25,6 +25,10 @@ const source = [
   ...readdirSync(join(ROOT, "cli", "src"), { recursive: true, encoding: "utf8" })
     .filter((f) => f.endsWith(".ts") && !["defaults.ts", "schema.ts"].includes(f))
     .map((f) => readFileSync(join(ROOT, "cli", "src", f), "utf8")),
+  // The org module (packages/org, plan 03) reads the [org] dispatcher and [runners] keys.
+  ...readdirSync(join(ROOT, "packages", "org", "src"), { recursive: true, encoding: "utf8" })
+    .filter((f) => f.endsWith(".ts"))
+    .map((f) => readFileSync(join(ROOT, "packages", "org", "src", f), "utf8")),
   readFileSync(join(ROOT, "hooks", "hooks.json"), "utf8"),
 ].join("\n");
 

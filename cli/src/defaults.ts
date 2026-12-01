@@ -25,6 +25,8 @@ export const DEFAULTS: Table = {
     obsidian: true,
     metrics: true,
     dashboard: true,
+    // The github bus transport (plan 02): a mirror of threads as issue comments. Off by default.
+    bus_github: false,
     retro: true,
     audit: true,
     // saw task start suggests them; saw guard denies
@@ -105,6 +107,8 @@ export const DEFAULTS: Table = {
       self_improve: "propose",
       edit_global: "never",
       spawn_sessions: "ask",
+      // Posting bus records to the github mirror (saw bus sync --post).
+      bus_post: "ask",
     },
   },
   // features.branch_guard: the branch to branch off (global or project layer).
@@ -121,7 +125,20 @@ export const DEFAULTS: Table = {
   // (~/.saw/businesses/<business>/business.toml, for projects it lists) and identity in
   // guard (SAW_ROLE). Off: saw task works as in v1. Identity applies whenever SAW_ROLE is
   // set, since a role can only narrow what the layers allow.
-  org: { enabled: false, business: "", default_team: "", default_process: "sdlc-v1" },
+  // The dispatcher (plan 03): saw org tick runs at most max_concurrent agents at once, saw org
+  // run ticks every tick_seconds, and a run that crashes max_retries times escalates. budget_usd
+  // caps the business (0: no cap); roles and teams set their own budget_usd in their files.
+  org: { enabled: false, business: "", default_team: "", default_process: "sdlc-v1", max_concurrent: 3, tick_seconds: 60, max_retries: 2, budget_usd: 0 },
+  // Where a role's agent runs (plan 03): worktree (headless claude in its own git worktree),
+  // session (headless claude in this checkout) or subagent (asked of the current session).
+  // A role file's runner wins over default; a runner that isn't enabled is never picked.
+  runners: { default: "worktree", worktree: { enabled: true }, session: { enabled: true }, subagent: { enabled: true } },
+  // The message bus (plan 02): fs keeps .saw/org/ local; git syncs it on the orphan branch
+  // (never main, ADR 0003); github mirrors it (features.bus_github). Threads of done items
+  // are pruned after retention_days; 0 keeps them forever.
+  bus: { transport: "fs", branch: "saw-org", retention_days: 90 },
+  // The work board: a claim is a lease that expires after lease_minutes.
+  board: { lease_minutes: 30 },
   // mode auto: a worktree for complex and critical tasks (features.worktrees), a branch otherwise.
   // base "auto": detect the repo's default branch (branch.ts detectBase). types: the
   // <type>/ prefixes a branch name may use; enforce_names: saw guard denies creating or
@@ -374,6 +391,8 @@ export const ENUMS: Record<string, string[]> = {
   "release.flow": ["main", "release-branch"],
   "safety.push": ["never", "ask", "allow"],
   "logging.level": ["debug", "info", "warn"],
+  "bus.transport": ["fs", "git", "github"],
+  "runners.default": ["worktree", "session", "subagent"],
   "context.autocompact": ["inherit", "on", "off"],
 };
 
@@ -393,6 +412,7 @@ export const DESCRIPTIONS: Record<string, string> = {
   "features.obsidian": "Allow notes and learnings to be written to your Obsidian vault.",
   "features.metrics": "Record one line of metrics per finished task in .saw/metrics.jsonl.",
   "features.dashboard": "Allow saw dashboard to build this page and the static report.",
+  "features.bus_github": "Allow the github bus transport: threads mirrored as issue comments (off by default).",
   "features.retro": "Allow saw retro to turn repeated check failures into proposals.",
   "features.audit": "Suggest whole-project auditors on critical, hardening and audit tasks.",
   "features.worktrees": "Allow separate git worktrees for big tasks. Off: saw guard denies git worktree add.",
@@ -431,6 +451,18 @@ export const DESCRIPTIONS: Record<string, string> = {
   "org.business": "The business this project belongs to. Its business.toml applies only if it lists this project.",
   "org.default_team": "The team new work items go to. Empty: none.",
   "org.default_process": "The process new work items follow. sdlc-v1 is today's tier paths.",
+  "org.max_concurrent": "The most agents saw org tick keeps running at once.",
+  "org.tick_seconds": "Seconds between dispatch passes in saw org run.",
+  "org.max_retries": "Crashed runs of one item before it is blocked and escalated.",
+  "org.budget_usd": "The business's spend cap across all roles, in USD. 0: no cap.",
+  "runners.default": "The runner a role uses when its file names none: worktree, session or subagent.",
+  "runners.worktree.enabled": "Allow the worktree runner (headless claude in its own git worktree).",
+  "runners.session.enabled": "Allow the session runner (headless claude in this checkout).",
+  "runners.subagent.enabled": "Allow the subagent runner (a subagent of the current session).",
+  "bus.transport": "Where the message bus and board sync: fs (local only), git (the bus.branch orphan branch) or github (needs features.bus_github).",
+  "bus.branch": "The orphan branch the git transport syncs on. Never main or the base branch.",
+  "bus.retention_days": "Days a done item's threads are kept before saw bus prune removes them. 0 keeps them forever.",
+  "board.lease_minutes": "How long a claim on a board item lasts before it returns to ready.",
   "autonomy.level": "How much the agent does without asking: suggest, propose or act.",
   "autonomy.actions.commit": "Committing: never, ask, propose or allow.",
   "autonomy.actions.push": "Pushing: never, ask, propose or allow.",
@@ -439,6 +471,7 @@ export const DESCRIPTIONS: Record<string, string> = {
   "autonomy.actions.self_improve": "Changing the workflow's own rules or skills: never, ask, propose or allow.",
   "autonomy.actions.edit_global": "Editing your global Claude or saw settings: never, ask, propose or allow.",
   "autonomy.actions.spawn_sessions": "Starting other sessions: never, ask, propose or allow.",
+  "autonomy.actions.bus_post": "Posting bus records to the github mirror: never, ask, propose or allow.",
   enforcement: "One switch for the six mode keys. strict makes them all hard, relaxed all soft, custom leaves each as set.",
   automation: "How much saw does on its own. auto: tasks open themselves, checks are enforced, reviews and commits run without asking. assisted: v1 behaviour. manual: off.",
   "branch.base": "The branch tasks branch off and never edit directly. auto detects the repo's default branch.",
