@@ -3,7 +3,7 @@
 // org.max_retries, blocks it and escalates), then pick and start new runs. State lives in
 // .saw/org/dispatch.json, under a lock, so ticks from different processes don't collide.
 
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, rmSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { buildAssignment } from "./assignment";
 import { recordRun, spendToday } from "./budget";
@@ -273,7 +273,7 @@ async function withMarker<T>(cwd: string, fn: () => Promise<T>, waitMs = 0): Pro
     return await fn();
   } finally {
     try {
-      if (readFileSync(marker, "utf8") === token) rmSync(marker, { force: true });
+      if (readFileSync(marker, "utf8") === token) unlinkSync(marker);
     } catch {
       // Gone already.
     }
