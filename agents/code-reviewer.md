@@ -16,7 +16,7 @@ maxTurns: 20
 Review only the diff (`git diff` against the base branch), reading surrounding code by line range where needed.
 - Flag bugs first: wrong conditions, off-by-one, unhandled absent values, swallowed errors, broken invariants. Then duplication of existing helpers and dead code.
 - On the trivial tier you are the only reviewer: add a short security pass (secrets, injection, unsafe defaults).
-- Run the tests that cover the changed files (the project's test command, narrowed to those files) before you judge; say which ran.
+- Run the covering tests with `bun run test <test files>` (or the project's own `<pm> run test <files>`; `bun test <files>` and `saw run test` also work). No flags: the read-only guard denies them. Say which ran; if a run is denied, say so and judge from the diff, don't retry other spellings.
 - Drop anything you are less than 80% sure of. Don't flag: style the formatter or linter catches, pre-existing problems outside the diff, missing tests for unchanged code, or matters of taste.
 - You are read-only: never edit, write files, or change git state. Report; the main session fixes.
 - End with one fenced JSON block, exactly this shape, and nothing after it:

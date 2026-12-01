@@ -326,13 +326,15 @@ function guardHookOnce(layerConfig: Table, input: { tool_name?: string; session_
     ? [branchNameGuard(config, normalise(blankQuotedData(t.command)), commandTarget(t.command, cwd)), routingBash(config, t.command, cwd, input.session_id), trailGuard(config, input, cwd)].reduce(strictestVerdict, guardCommand(config, t.command, cwd))
     : input.tool_name === "Grep"
       ? trailGuard(config, input, cwd)
-    : wrongModel
-      ? { decision: "deny", reason: wrongModel }
-      : edit
+    : edit
         ? strictestVerdict(strictestVerdict(strictestVerdict(typeof t?.file_path === "string" ? guardEdit(config, t.file_path, homedir(), cwd) : undefined, implementerEdit(config, input, cwd)), testsFirstEdit(config, editTarget(t), cwd)), routingEdit(config, editTarget(t), cwd, input.session_id))
         : undefined;
   const target = typeof t?.file_path === "string" ? t.file_path : typeof t?.notebook_path === "string" ? t.notebook_path : undefined;
   const g2 = strictestVerdict(g ?? baseBranchGuard(config, input.tool_name ?? "", typeof t?.command === "string" ? t.command : "", cwd, undefined, target), who.verdict);
+  if (!g2 && wrongModel && t) {
+    // No permission decision: the call keeps its usual prompt, only the model changes.
+    return { systemMessage: `saw guard: ${wrongModel.note}`, hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: { ...t, model: wrongModel.model } } };
+  }
   if (!g2) {
     const rewritten = input.tool_name === "Bash" && typeof t?.command === "string" ? rewriteCommand(config, t.command) : undefined;
     // No permission decision: the rewritten command still goes through the usual prompt.

@@ -15,7 +15,7 @@ Global flag on every command: `--set key=value` overrides a setting for that cal
 | `saw init --workspace <dir> [--apply]` | Lists every git repo directly under `<dir>` that has no `workflow.toml` and shows what `saw init` would do in each; `--apply` runs it. Skips repos that already have `workflow.toml`, and worktrees and submodules (a `.git` file). Not recursive. |
 | `saw uninstall [--dry-run]` | Removes template files you haven't edited. |
 | `saw doctor [--hooks] [--no-plugin]` | Checks settings (unknown keys, bad values, weakened guardrails), the environment and the plugin install (`claude plugin list`). `--hooks` runs each hook entry in `hooks/hooks.json` once, in an empty temporary folder with a harmless payload, and prints its time in milliseconds; `--no-plugin` or `SAW_NO_PLUGIN=1` skips the plugin check. Warns when a saw project has no `checks.*` command. |
-| `saw sync [--plugin-dir <dir>] [--dry-run] [--session]` | Writes `.saw/resolved.json`, sets each agent's `model:` and `effort:` from `[models]`, and denies the skills of features you turned off. `--session` also writes the plan phase's `model` (`opusplan` when plan is opus and implement is sonnet) and `effortLevel` into `.claude/settings.local.json`, which takes effect on the next start. Run after changing features or models. |
+| `saw sync [--plugin-dir <dir>] [--dry-run] [--session]` | Writes `.saw/resolved.json`, sets each agent's `model:` and `effort:` from `[models]` (SessionStart does this too), and denies the skills of features you turned off. `--session` also writes the plan phase's `model` (`opusplan` when plan is opus and implement is sonnet) and `effortLevel` into `.claude/settings.local.json`, which takes effect on the next start. Run after changing features or models. |
 | `saw agents check` | Checks that each agent in `agents.enabled` will read `AGENTS.md`. |
 
 `saw init` flags: `--type web|api|cli|lib|infra` sets `project.type`; `--hooks` points `core.hooksPath` at `.githooks` (won't replace another hook manager without `--force`); `--agents codex,cursor,gemini` adds adapters for Cursor and Gemini CLI (Codex reads `AGENTS.md` natively); `--repo` prints what `saw repo apply` would change (read-only).
@@ -145,7 +145,7 @@ saw task end
 | `saw review-session run [--dry-run]` | Starts a fresh read-only Claude session that grills the unit against its plan and audits it (`review_session.mode`). Records a signed result. Needs `review_session.enabled`. |
 | `saw review-session record <file> --unit <kind> --unit-id <name>` | Records a review you ran yourself. Doesn't satisfy `require_review_evidence = "review_session"`. |
 
-Review agents in the plugin: `code-reviewer`, `security-reviewer`, `arch-reviewer`, `ui-verifier`, `researcher`, `implementer`. Each runs on the model `models.roles` gives its role; in `routed` mode `saw guard` denies a call to one on a different model.
+Review agents in the plugin: `code-reviewer`, `security-reviewer`, `arch-reviewer`, `ui-verifier`, `researcher`, `implementer`. Each runs on the model `models.roles` gives its role; in `routed` mode `saw guard` rewrites a call to one on a different model to the configured model (no deny, no retry), and SessionStart re-syncs the agent files' `model:` so calls start on it. Don't pass `model:` to these agents; set `models.roles.<role>` instead.
 
 `verify.require_review_evidence = "review_session"` accepts only a `saw review-session run` that saw started, signed with an HMAC keyed by `~/.saw/review-key` (created on first use, never committed). That stops casual forging from the session, not a determined agent with an unrestricted shell; for a review nobody in the session can touch, run it in CI.
 
@@ -387,7 +387,7 @@ Later layers win; `--set` beats all of them for one call. From `workflow.toml`, 
 | `models.phases.<phase>.<tier>.model` / `.effort` | unset | The same per tier (`trivial`, `standard`, `complex`, `critical`), for the open task's tier. |
 
 What each part forces:
-- **Subagents, model: hard.** `saw guard` denies a call on a model other than the phase/tier setting.
+- **Subagents, model: hard.** `saw guard` rewrites a call on a model other than the phase/tier setting to that setting.
 - **Subagents, effort: hard when Claude Code reads it.** `saw sync` writes the base effort into `effort:` frontmatter, and Claude Code applies it only if it supports that field. Tier effort overrides are not written, because one agent file can't vary by tier.
 - **Main session (plan mode): a setting or a warning.** A hook can't switch the running model. `saw sync --session` sets `opusplan`, which runs plan mode on Opus and the rest on Sonnet, together with `effortLevel` for the next start. Any other pairing only gets a SessionStart warning.
 

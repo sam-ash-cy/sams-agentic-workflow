@@ -1,7 +1,7 @@
 // Model routing for plugin agents: models live in agent frontmatter.
 // Each agent declares its `role:`; sync rewrites its `model:` line from [models].
 
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Table } from "./defaults";
 
@@ -56,6 +56,8 @@ export interface SyncedAgent {
   name: string;
   model: string;
   effort?: string;
+  // Why the agent file was left alone, e.g. a config model that isn't a plain name.
+  skipped?: string;
   changed: boolean;
 }
 
@@ -97,6 +99,12 @@ export function syncSession(cwd: string, config: Table, dryRun = false): { path:
   return { path, set, changed };
 }
 
+// The plugin dir SessionStart may sync: --plugin-dir when given, else the installed
+// plugin, but never a git checkout of it (its tracked agent files would change).
+export function agentsSyncDir(pluginDirArg: string | undefined, pluginRoot: string): string | undefined {
+  return pluginDirArg ?? (existsSync(join(pluginRoot, ".git")) ? undefined : pluginRoot);
+}
+
 export function syncAgents(pluginDir: string, config: Table, dryRun = false): SyncedAgent[] {
   const dir = join(pluginDir, "agents");
   const out: SyncedAgent[] = [];
@@ -106,6 +114,12 @@ export function syncAgents(pluginDir: string, config: Table, dryRun = false): Sy
     const role = /^role:[ \t]*(\S+)/m.exec(text)?.[1];
     if (!role) continue;
     const { model, effort } = phaseSetting(config, role);
+    // Config is untrusted (a cloned repo's workflow.toml): only a plain model name may
+    // reach the frontmatter, never a newline that would add keys such as tools:.
+    if (!/^[A-Za-z0-9._[\]-]+$/.test(model)) {
+      out.push({ name: file.replace(/\.md$/, ""), model: JSON.stringify(model), changed: false, skipped: "not a plain model name" });
+      continue;
+    }
     // [^\r\n] keeps a CRLF line ending intact on Windows checkouts.
     let next = text.replace(/^model:[^\r\n]*/m, `model: ${model}`);
     if (!effort) next = next.replace(/^effort:[^\r\n]*\r?\n/m, "");

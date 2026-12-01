@@ -6,7 +6,7 @@ import { dirname, isAbsolute, join, relative, resolve as resolvePath } from "nod
 import { baseBranch, flatten, inside, layerPaths, layerValues, loosens, parseValue, resolve, setPath, unsetPath, validate, weakenedSafety, writeSetting, type Layer } from "./config";
 import { DEFAULTS, type Table, type Value } from "./defaults";
 import { readIfExists } from "./fs";
-import { syncAgents, syncSession } from "./agents";
+import { agentsSyncDir, syncAgents, syncSession } from "./agents";
 import { resume, resumeHint, writeCard } from "./resume";
 import { compactKeep, compactRestore } from "./compact";
 import { pluginDrift } from "./plugin-version";
@@ -601,7 +601,7 @@ export function run(argv: string[], cwdArg?: string): number {
     }
     console.log(`saw sync: ${dryRun ? "would write" : "wrote"} .saw/resolved.json`);
     for (const a of syncAgents(args.values["plugin-dir"] ?? PLUGIN_ROOT, resolved.config, dryRun)) {
-      console.log(`  agent ${a.name.padEnd(18)} model: ${a.model}${a.effort ? ` effort: ${a.effort}` : ""}${a.changed ? (dryRun ? " (would change)" : " (changed)") : ""}`);
+      console.log(`  agent ${a.name.padEnd(18)} model: ${a.model}${a.effort ? ` effort: ${a.effort}` : ""}${a.changed ? (dryRun ? " (would change)" : " (changed)") : ""}${a.skipped ? ` (skipped: ${a.skipped})` : ""}`);
     }
     if (args.flags.has("--session")) {
       const s = syncSession(cwd, resolved.config, dryRun);
@@ -848,6 +848,15 @@ export function run(argv: string[], cwdArg?: string): number {
     }
     const warning = planModelWarning(resolved.config, input);
     if (warning) logEvent(cwd, resolved.config, "warn", "model.plan", String(warning.systemMessage));
+    // Keep agent files' model: frontmatter on models.roles.*, so Agent calls start on the
+    // configured model (the guard rewrites any that still differ). Skipped for a git
+    // checkout of the plugin, so its tracked agent files don't change under it.
+    const agentsDir = agentsSyncDir(args.values["plugin-dir"], PLUGIN_ROOT);
+    try {
+      if (agentsDir) syncAgents(agentsDir, resolved.config);
+    } catch {
+      // Read-only plugin dir or no agents dir: the guard's rewrite still applies.
+    }
     const about = aboutHook(cwd, resolved.config.features as Record<string, boolean>);
     // Companion plugins are soft dependencies (see COMPANIONS): say which features are off without them.
     const installed = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "plugins", "installed_plugins.json");

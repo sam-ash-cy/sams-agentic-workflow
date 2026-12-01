@@ -170,6 +170,11 @@ test("reviewers are read-only: edits, write-shaped Bash, commit and push are den
   expect(deny("Bash", { command: "git commit -m x" })).toContain("read-only");
   expect(deny("Bash", { command: "git push" })).toContain("read-only");
   expect(reviewerGuard({ tool_name: "Bash", agent_type: "code-reviewer", tool_input: { command: "bun run test" } })).toBeUndefined();
+  // The narrowed runs reviewers reach for: the agent files tell them to run the covering tests.
+  for (const command of ["bun run test cli/test/a.test.ts", "bun test cli/test/a.test.ts", "cd cli && bun test test/a.test.ts", "saw run test"])
+    expect(reviewerGuard({ tool_name: "Bash", agent_type: "code-reviewer", tool_input: { command } })).toBeUndefined();
+  for (const command of ["bun test --preload ./x.ts a.test.ts", "bun x.ts", "saw run test --fix", "saw task record code_review pass"])
+    expect(reviewerGuard({ tool_name: "Bash", agent_type: "code-reviewer", tool_input: { command } })?.decision).toBe("deny");
   expect(reviewerGuard({ tool_name: "Read", agent_type: "code-reviewer", tool_input: { file_path: "a.ts" } })).toBeUndefined();
   expect(reviewerGuard({ tool_name: "Edit", agent_type: "implementer", tool_input: { file_path: "a.ts" } })).toBeUndefined();
 });
@@ -182,6 +187,10 @@ test("the new reviewer agents exist, are read-only and ask for the JSON verdict"
     expect(text).toMatch(/^disallowedTools: Edit, Write, MultiEdit, NotebookEdit$/m);
     expect(text).toContain('"verdict"');
     expect(text).toContain("confidence");
+    // The test command the file names must get past the reviewer guard.
+    const named = /Run the covering tests with `([^`]+)`/.exec(text)?.[1];
+    expect(named).toBeDefined();
+    expect(reviewerGuard({ tool_name: "Bash", agent_type: name, tool_input: { command: named!.replace(/<[^>]+>/g, "cli/test/a.test.ts") } })).toBeUndefined();
   }
   expect(readFileSync(join(root, "security-reviewer.md"), "utf8")).toContain("OWASP Top 10:2025");
 });

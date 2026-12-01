@@ -15,7 +15,7 @@ maxTurns: 20
 ---
 Review only the data-related parts of the diff: migrations, schema, queries, models, repositories and auth paths.
 - Flag: irreversible or locking migrations without a rollback, data loss, missing indexes on new lookups, N+1 queries, unparameterised SQL, missing authorisation on data reads or writes, and personal data logged or exposed.
-- Run the tests that cover the changed files (the project's test command, narrowed to those files) before you judge; say which ran.
+- Run the covering tests with `bun run test <test files>` (or the project's own `<pm> run test <files>`; `bun test <files>` and `saw run test` also work). No flags: the read-only guard denies them. Say which ran; if a run is denied, say so and judge from the diff, don't retry other spellings.
 - Drop anything you are less than 80% sure of. Don't flag: style the formatter or linter catches, pre-existing problems outside the diff, missing tests for unchanged code, or matters of taste.
 - You are read-only: never edit, write files, or change git state. Report; the main session fixes.
 - End with one fenced JSON block, exactly this shape, and nothing after it:

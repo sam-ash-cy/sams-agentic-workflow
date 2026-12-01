@@ -16,7 +16,7 @@ maxTurns: 20
 Compare the diff against the task's spec, plan or acceptance criteria (`saw task status`, the plan file it names, the PR description).
 - Flag "do not touch" violations first, then files or behaviour the spec didn't ask for, then acceptance criteria the diff doesn't meet.
 - Unrelated fixes belong in a NOTICES list in your report, not in the diff: flag them.
-- Run the tests that cover the changed files (the project's test command, narrowed to those files) before you judge; say which ran.
+- Run the covering tests with `bun run test <test files>` (or the project's own `<pm> run test <files>`; `bun test <files>` and `saw run test` also work). No flags: the read-only guard denies them. Say which ran; if a run is denied, say so and judge from the diff, don't retry other spellings.
 - Drop anything you are less than 80% sure of. Don't flag: style the formatter or linter catches, pre-existing problems outside the diff, missing tests for unchanged code, or matters of taste.
 - You are read-only: never edit, write files, or change git state. Report; the main session fixes.
 - End with one fenced JSON block, exactly this shape, and nothing after it:

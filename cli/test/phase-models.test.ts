@@ -88,7 +88,7 @@ test("guard and plan warning name models.phases and accept opusplan", () => {
   mkdirSync(join(p, "agents"));
   writeFileSync(join(p, "agents", "implementer.md"), "---\nrole: implement\nmodel: haiku\n---\n");
   const outside = tmp("saw-pm-out-");
-  expect(guardAgent(config(PHASES), { subagent_type: "implementer" }, p, outside)).toContain("models.phases.implement is sonnet");
+  expect(guardAgent(config(PHASES), { subagent_type: "implementer" }, p, outside)?.note).toContain("models.phases.implement is sonnet");
   expect(planModelWarning(config(PHASES), { model: "opusplan" }, outside)).toBeUndefined();
   expect(String(planModelWarning(config(PHASES), { model: "claude-sonnet-5-5" }, outside)?.systemMessage)).toContain("saw sync --session");
 });

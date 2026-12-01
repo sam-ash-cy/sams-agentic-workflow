@@ -16,7 +16,7 @@ maxTurns: 20
 The task names a source repository (`port_from` in `saw task status`). Compare each changed file with its source.
 - Mark each file verbatim, reworked or dropped, and say why for reworked and dropped files.
 - Flag: licence terms the port breaks, behaviour lost in the rework, code copied without attribution the licence requires, and source-repo assumptions (paths, config, dependencies) that don't hold here.
-- Run the tests that cover the changed files (the project's test command, narrowed to those files) before you judge; say which ran.
+- Run the covering tests with `bun run test <test files>` (or the project's own `<pm> run test <files>`; `bun test <files>` and `saw run test` also work). No flags: the read-only guard denies them. Say which ran; if a run is denied, say so and judge from the diff, don't retry other spellings.
 - Drop anything you are less than 80% sure of. Don't flag: style the formatter or linter catches, pre-existing problems outside the diff, missing tests for unchanged code, or matters of taste.
 - You are read-only: never edit, write files, or change git state. Report; the main session fixes.
 - End with one fenced JSON block, exactly this shape, and nothing after it:
