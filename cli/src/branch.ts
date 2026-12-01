@@ -97,6 +97,18 @@ const SWITCH_CREATE = /^(-c|-C|--create|--force-create|-b|-B|--orphan)$/;
 
 // branch.enforce_names: a new branch (switch -c, checkout -b, branch <name>, branch -m,
 // worktree add -b) and a push destination must match branch.types.
+// Shell redirections (2>&1, >out.log, 2> err.log, <in) aren't git arguments: drop them,
+// and the file word after a bare operator, so they're never read as a branch name.
+function dropRedirects(words: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i]!;
+    if (/^\d*(?:>>?|<|&>)$/.test(w)) i++;
+    else if (!/^\d*(?:>>?|<|&>)/.test(w)) out.push(w);
+  }
+  return out;
+}
+
 export function branchNameGuard(config: Table, command: string, cwd: string, current: (cwd: string) => string = currentBranch): { decision: "deny"; reason: string } | undefined {
   if (!((config.branch ?? {}) as { enforce_names?: boolean }).enforce_names) return undefined;
   const re = branchPattern(config);
@@ -105,7 +117,7 @@ export function branchNameGuard(config: Table, command: string, cwd: string, cur
     reason: `branch "${name}" doesn't follow <type>/<description> (types: ${branchTypes(config).join(", ")}; lowercase, digits, hyphens and dots), e.g. feat/${name.replace(/^[^/]*\//, "").toLowerCase().replace(/[^a-z0-9.]+/g, "-").replace(/^-+|-+$/g, "") || "my-change"}`,
   });
   for (const segment of command.split(/\s*(?:&&|\|\||;|\||\n)\s*/)) {
-    const words = segment.trim().replace(/^["']|["']$/g, "").split(/\s+/).map((w) => w.replace(/^["']|["']$/g, ""));
+    const words = dropRedirects(segment.trim().replace(/^["']|["']$/g, "").split(/\s+/).map((w) => w.replace(/^["']|["']$/g, "")));
     const at = words.indexOf("git");
     if (at < 0) continue;
     // Drop git's global options (-C dir, -c k=v).
