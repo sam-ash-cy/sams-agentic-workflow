@@ -44,12 +44,27 @@ export const BUILTIN_DIR = join(PLUGIN_ROOT, "packages", "org", "templates");
 
 const defaultHome = (): string => process.env.SAW_HOME ?? join(homedir(), ".saw");
 
-export function orgScopes(cwd: string, config: Table, home = defaultHome()): { scope: Scope; dir: string }[] {
-  const scopes: { scope: Scope; dir: string }[] = [{ scope: "project", dir: cwd }];
+export const PACKS_DIR = join(BUILTIN_DIR, "packs");
+// The plugin's agents/*.md are role files too (plan 04): built-in roles, nothing else.
+export const AGENTS_DIR = join(PLUGIN_ROOT, "agents");
+
+export interface ScopeDir {
+  scope: Scope;
+  dir: string;
+  // Where this dir keeps its roles, when it isn't <dir>/roles; set with rolesOnly for agents/.
+  rolesDir?: string;
+  rolesOnly?: boolean;
+}
+
+export function orgScopes(cwd: string, config: Table, home = defaultHome()): ScopeDir[] {
+  const scopes: ScopeDir[] = [{ scope: "project", dir: cwd }];
   const id = String(((config.org ?? {}) as { business?: string }).business ?? "");
   const business = id ? businessFor(cwd, id, home) : undefined;
   if (business?.dir) scopes.push({ scope: "business", dir: business.dir });
   scopes.push({ scope: "global", dir: home }, { scope: "builtin", dir: BUILTIN_DIR });
+  // Built-in packs (templates/packs/<pack>/{roles,teams,processes}), then the agents.
+  if (existsSync(PACKS_DIR)) for (const pack of readdirSync(PACKS_DIR).sort()) if (ID.test(pack)) scopes.push({ scope: "builtin", dir: join(PACKS_DIR, pack) });
+  scopes.push({ scope: "builtin", dir: PLUGIN_ROOT, rolesDir: AGENTS_DIR, rolesOnly: true });
   return scopes;
 }
 
@@ -65,13 +80,15 @@ export const ANY_ROLE = "*";
 
 export function loadOrg(cwd: string, config: Table, home = defaultHome()): Org {
   const org: Org = { roles: new Map(), teams: new Map(), processes: new Map(), problems: [], brokenRoles: new Set() };
-  for (const { scope, dir } of orgScopes(cwd, config, home)) {
+  for (const { scope, dir, rolesDir, rolesOnly } of orgScopes(cwd, config, home)) {
     const read = <T>(sub: string, ext: string, parse: (text: string, id: string) => T, each: (id: string, path: string, value: T) => void) => {
+      if (rolesOnly && sub !== "roles") return;
+      const where = sub === "roles" && rolesDir ? rolesDir : join(dir, sub);
       let found: { id: string; path: string }[];
       try {
-        found = files(join(dir, sub), ext);
+        found = files(where, ext);
       } catch (e) {
-        org.problems.push(`${join(dir, sub)}: can't be listed: ${(e as Error).message}`);
+        org.problems.push(`${where}: can't be listed: ${(e as Error).message}`);
         if (sub === "roles") org.brokenRoles.add(ANY_ROLE);
         return;
       }

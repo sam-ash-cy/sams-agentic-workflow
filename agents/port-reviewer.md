@@ -1,5 +1,11 @@
 ---
+id: port-reviewer
 name: port-reviewer
+team: engineering
+reports_to: tech-lead
+runner: subagent
+produces: [findings]
+consumes: [diff]
 description: Reviews code ported from a source repository (saw task start --port-from). Its signed verdict records port_review.
 role: review
 model: sonnet

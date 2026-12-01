@@ -31,6 +31,13 @@ export interface Role {
   budget?: { tokens_per_item?: number; usd_per_day?: number };
   // The most of this role's agents running at once (plan 03). Unset: only org.max_concurrent.
   max_concurrent?: number;
+  // Claude Code agent keys, so agents/*.md double as role files (plan 04): name must be
+  // the id, maxTurns caps the agent's turns, and role (read here as phase) is the
+  // [models] phase that saw agents sync reads.
+  name?: string;
+  maxTurns?: number;
+  phase?: string;
+  disallowedTools?: string[];
   body: string;
 }
 
@@ -38,7 +45,7 @@ export interface Role {
 // Code agent keys, accepted so a role file can double as an agent file.
 const STRING_KEYS = ["id", "title", "description", "team", "reports_to", "model"] as const;
 const LIST_KEYS = ["tools", "subscribes", "produces", "consumes"] as const;
-export const ROLE_KEYS = [...STRING_KEYS, "effort", "runner", ...LIST_KEYS, "connectors", "paths", "autonomy", "budget", "max_concurrent"] as const;
+export const ROLE_KEYS = [...STRING_KEYS, "effort", "runner", ...LIST_KEYS, "connectors", "paths", "autonomy", "budget", "max_concurrent", "name", "maxTurns", "role", "disallowedTools"] as const;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isStringList = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string");
@@ -130,6 +137,24 @@ export function parseRole(text: string, fileId?: string): Role {
   if (data.max_concurrent !== undefined) {
     if (!Number.isInteger(data.max_concurrent) || (data.max_concurrent as number) < 1) throw new Error("max_concurrent must be a whole number, 1 or more");
     role.max_concurrent = data.max_concurrent as number;
+  }
+  if (data.disallowedTools !== undefined) {
+    const v = data.disallowedTools;
+    if (typeof v === "string") role.disallowedTools = v.split(",").map((s) => s.trim()).filter(Boolean);
+    else if (isStringList(v)) role.disallowedTools = v;
+    else throw new Error("disallowedTools must be a list of tools");
+  }
+  if (data.name !== undefined) {
+    if (data.name !== role.id) throw new Error(`name "${String(data.name)}" must be the role id "${role.id}"`);
+    role.name = role.id;
+  }
+  if (data.maxTurns !== undefined) {
+    if (!Number.isInteger(data.maxTurns) || (data.maxTurns as number) < 1) throw new Error("maxTurns must be a whole number, 1 or more");
+    role.maxTurns = data.maxTurns as number;
+  }
+  if (data.role !== undefined) {
+    if (typeof data.role !== "string" || !/^[a-z][a-z0-9_]{0,63}$/.test(data.role)) throw new Error("role (the [models] phase) must be a phase name such as review");
+    role.phase = data.role;
   }
   return role;
 }

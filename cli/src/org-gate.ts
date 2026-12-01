@@ -22,10 +22,11 @@ export const ORG_USAGE = `  org enable | disable [--scope ...]   turn the opt-in
   role list | show <id> | new <id>   (org) roles from the project, business, ~/.saw and built-in scopes
   team list | show <id>              (org) teams/<id>.toml: members, lead, process
   process show <id>                  (org) processes/<id>.toml: stages, gates and transitions
-  org lint                           (org) check every role, team and process file, and each process graph`;
+  org lint                           (org) check every role, team and process file, and each process graph
+  org standup                        (org) done, in progress, blocked and waiting on you`;
 
 // Commands that belong to the org module: core forwards them, or says the org is off.
-export const isOrgCommand = (command: string | undefined, sub?: string): boolean => ["role", "team", "process", ...RAW_ARGV].includes(command ?? "") || (command === "org" && ["lint", ...DISPATCH].includes(sub ?? ""));
+export const isOrgCommand = (command: string | undefined, sub?: string): boolean => ["role", "team", "process", ...RAW_ARGV].includes(command ?? "") || (command === "org" && ["lint", "standup", ...DISPATCH].includes(sub ?? ""));
 // The bus and board (plan 02) and the dispatcher (plan 03) parse their own flags: they get argv as typed.
 export const RAW_ARGV = ["board", "msg", "bus"];
 export const DISPATCH = ["tick", "run", "stop", "status"];

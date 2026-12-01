@@ -85,6 +85,12 @@ export function escalationChain(from: string, roles: Map<string, { reports_to?: 
   return chain;
 }
 
+// The first manager of `from` that `other` is, or reports up to; "human" when none is shared.
+export function commonManager(from: string, other: string, roles: Map<string, { reports_to?: string }>): string {
+  const theirs = new Set([other, ...escalationChain(other, roles)]);
+  return escalationChain(from, roles).find((m) => theirs.has(m)) ?? "human";
+}
+
 function processFor(cwd: string, config: Table, id: string): Process | undefined {
   const found = loadProcesses(cwd, config).get(id) as { process?: Process; value?: Process } | undefined;
   return found?.process ?? found?.value;
@@ -170,8 +176,12 @@ export function sendMessage(cwd: string, config: Table, input: SendInput, opts: 
   if (roles.get(input.from)?.autonomy?.send_message === "never") return refuse(`role ${input.from} may not send messages (autonomy.send_message = never)`);
 
   let to = input.to;
-  if (type === "escalation") to = escalationChain(input.from, roles)[0]!;
-  else if (to.startsWith("team:")) {
+  if (type === "escalation") {
+    // Disagreement protocol (plan 04): a dispute with another role goes to the lowest
+    // manager both report to; one not settled in that exchange goes to the human.
+    const prior = input.thread !== undefined && THREAD_ID.test(input.thread) && readThread(cwd, input.thread).messages.some((m) => m.type === "escalation");
+    to = prior || input.to === "human" ? "human" : roles.has(input.to) ? commonManager(input.from, input.to, roles) : escalationChain(input.from, roles)[0]!;
+  } else if (to.startsWith("team:")) {
     if (!org.teams.has(to.slice(5))) return refuse(`no team "${to.slice(5)}" (saw team list)`);
   } else if (to.startsWith("topic:")) {
     if (!ID.test(to.slice(6))) return refuse(`topic "${to.slice(6)}" must match ${ID.source}`);

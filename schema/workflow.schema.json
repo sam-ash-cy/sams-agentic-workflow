@@ -394,6 +394,16 @@
         }
       }
     },
+    "sdlc": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_rework": {
+          "type": "number",
+          "default": 3
+        }
+      }
+    },
     "runners": {
       "type": "object",
       "additionalProperties": false,

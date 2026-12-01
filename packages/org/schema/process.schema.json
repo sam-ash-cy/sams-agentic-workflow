@@ -63,6 +63,24 @@
                 "critical"
               ]
             }
+          },
+          "owners": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "trivial": {
+                "type": "string"
+              },
+              "standard": {
+                "type": "string"
+              },
+              "complex": {
+                "type": "string"
+              },
+              "critical": {
+                "type": "string"
+              }
+            }
           }
         }
       }

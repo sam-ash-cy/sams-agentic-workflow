@@ -7,11 +7,13 @@ import { validateProcess } from "./process";
 import { ID, roleTemplate } from "./role";
 import { escapes } from "./identity";
 import { loadOrg } from "./scope";
+import { standup } from "./standup";
 
 export const ORG_USAGE = `  role list | show <id> | new <id>  roles from the project, business, ~/.saw and built-in scopes (nearest wins by id)
   team list | show <id>              teams/<id>.toml: members, lead, process
   process show <id>                  processes/<id>.toml: stages, gates and transitions
-  org lint                           check every role, team and process file, and each process graph`;
+  org lint                           check every role, team and process file, and each process graph
+  org standup                        done, in progress, blocked and waiting on you, from the board and threads`;
 
 // Problems across every scope's org files, one line each.
 export function orgLint(cwd: string, config: Table, home?: string): string[] {
@@ -29,6 +31,11 @@ export function orgLint(cwd: string, config: Table, home?: string): string[] {
     if (!org.processes.has(t.value.process)) problems.push(`${t.path}: team ${id}: unknown process "${t.value.process}"`);
   }
   for (const [, p] of org.processes) for (const line of validateProcess(p.value, roles)) problems.push(`${p.path}: ${line}`);
+  // Every consumes needs a role that produces it (plan 04).
+  const produced = new Set([...org.roles.values()].flatMap((c) => c.role.produces ?? []));
+  for (const chain of org.roles.values()) {
+    for (const need of chain.role.consumes ?? []) if (!produced.has(need)) problems.push(`${chain.files[0]!.path}: role ${chain.id}: consumes "${need}", which no role produces`);
+  }
   return problems;
 }
 
@@ -47,6 +54,10 @@ export function orgCommand(command: string, sub: string | undefined, key: string
     for (const p of problems) console.log(p);
     console.log(problems.length ? `org: ${problems.length} problem(s)` : `org: ok (${org.roles.size} roles, ${org.teams.size} teams, ${org.processes.size} processes)`);
     return problems.length ? 1 : 0;
+  }
+  if (command === "org" && sub === "standup") {
+    for (const line of standup(cwd, config).lines) console.log(line);
+    return 0;
   }
   if (command === "role" && (sub === "list" || !sub)) {
     for (const chain of org.roles.values()) console.log(`${chain.id.padEnd(24)} ${(chain.role.title ?? "").padEnd(28)} ${chain.files.map((f) => f.scope).join(" > ")}`);

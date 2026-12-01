@@ -1,0 +1,6 @@
+# The full dev team (plan 04): every engineering role, on the sdlc process.
+id = "engineering"
+title = "Engineering"
+lead = "tech-lead"
+process = "sdlc"
+members = ["product-owner", "architect", "tech-lead", "implementer", "qa-engineer", "code-reviewer", "security-reviewer", "ui-verifier", "tech-writer", "release-manager", "researcher", "arch-reviewer", "data-reviewer", "scope-reviewer", "port-reviewer"]
