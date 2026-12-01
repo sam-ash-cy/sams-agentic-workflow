@@ -140,6 +140,9 @@ Roles, teams and processes as files, a business layer, and identity in the guard
 | Business layer `~/.saw/businesses/<id>/business.toml`, between global and project, only for projects it lists | off (`""`) | `org.business` | |
 | Identity: `SAW_ROLE` applies a role's grants, which can only tighten the layers; an unknown role, or the org being off, denies file changes | off (unset) | `SAW_ROLE` env | `org.enabled` |
 | Built-in `solo` role and `sdlc-v1` process (`packages/org/templates/`) | on (with the org) | | |
+| Engineering pack (`packages/org/templates/packs/engineering/`): roles product-owner, architect, tech-lead, qa-engineer, tech-writer, release-manager; the plugin's `agents/*.md` load as built-in roles; teams `engineering` and `engineering-core` (three roles); process `sdlc` (discover, design, risk, plan, build, verify, review, document, release) with tier -> stage selection | on (with the org) | `org.default_process`, `org.default_team` | |
+| Rework: `saw board rework` sends verify or review back to build, logs a mistake line per loop, escalates on a repeated fingerprint or past the limit | on (used when called) | `sdlc.max_rework` | |
+| Disagreement escalation to the lowest common manager, then the human; `saw org standup` digest | on (used when called) | | |
 | `saw org enable \| disable [--scope ...]`: turn the org module on or off | off | `org.enabled` | |
 | `saw api task\|checks\|review\|guard\|handoff --json`: core state as JSON, the stable interface the org (or any tool) calls; `CORE_API_VERSION` 1 | manual | | |
 

@@ -159,6 +159,18 @@
     },
     "updated": {
       "type": "string"
+    },
+    "tier": {
+      "enum": [
+        "trivial",
+        "standard",
+        "complex",
+        "critical"
+      ]
+    },
+    "rework": {
+      "type": "integer",
+      "minimum": 0
     }
   }
 }
