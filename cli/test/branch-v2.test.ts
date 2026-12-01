@@ -83,6 +83,11 @@ test("guard denies creating or pushing a branch whose name breaks the convention
   expect(g("git push origin HEAD:refs/heads/feat/ok", "claude/x")).toBeUndefined();
   expect(g("git push -u origin feat/x")).toBeUndefined();
   expect(g("git push origin v1.0.0 --tags")).toBeUndefined();
+  // Shell redirections aren't refspecs.
+  expect(g("git push -q -u origin feat/x 2>&1 | tail -2")).toBeUndefined();
+  expect(g("git push origin feat/x >out.log 2> err.log")).toBeUndefined();
+  expect(g("git switch -c feat/x 2>/dev/null")).toBeUndefined();
+  expect(g("git push origin claude/x 2>&1")).toBe("deny");
 });
 
 test("assisted leaves branch names to the v1 rules", () => {
