@@ -522,7 +522,7 @@ effort = "high"
 | `automation` | `"auto"` | | `auto`, `assisted` (v1's soft defaults) or `manual` (also `routing.auto = "off"`). `SAW_AUTOMATION` moves the built-in default. |
 | `routing.auto` | `"start"` | `"open"` | `start`: a code prompt opens a full task from the rules classifier (silent on questions, chat and plan mode) and fast-forwards first. |
 | `branch.types` | `feat fix hotfix plan docs refactor test chore ci perf build revert release` | same | Prefixes a branch name may use. `saw sync` writes them into the global CLAUDE.md between `<!-- saw:branch-types -->` markers (global layer only). |
-| `branch.enforce_names` | `true` | `false` | Guard denies creating or pushing a branch whose name isn't `<type>/<description>`. |
+| `branch.enforce_names` | `true` | `false` | Guard denies creating or pushing a branch whose name isn't `<type>/<description>`. The default branch (`main`, `master`, a literal `branch.base`) is exempt. |
 | `branch.base`, `repo.protect.branch` | `"auto"` | `"main"` | `auto`: `gh repo view`, then `origin/HEAD`, then `main`, then `master`; cached in `.saw/base.json` for a day. |
 | `branch.fast_forward` | `true` | `false` | Fetch and fast-forward at task start when the tree is clean; never rebases. |
 | `trail.mode` | `"hard"` | `"soft"` | `hard`: raw grep, rg, cat, `sed -n` and head on source are denied until a trail call has run in the task. |

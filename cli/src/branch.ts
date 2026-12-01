@@ -111,7 +111,13 @@ function dropRedirects(words: string[]): string[] {
 
 export function branchNameGuard(config: Table, command: string, cwd: string, current: (cwd: string) => string = currentBranch): { decision: "deny"; reason: string } | undefined {
   if (!((config.branch ?? {}) as { enforce_names?: boolean }).enforce_names) return undefined;
-  const re = branchPattern(config);
+  const pattern = branchPattern(config);
+  // The default branch is exempt from the naming rule: an empty repo must be able to
+  // create its first main, and pushing <sha>:main is a normal release step. Committing
+  // on it stays blocked by features.branch_guard.
+  const base = ((config.branch ?? {}) as { base?: string }).base;
+  const defaults = new Set(["main", "master", ...(base && base !== "auto" ? [base] : [])]);
+  const re = { test: (name: string): boolean => defaults.has(name) || pattern.test(name) };
   const bad = (name: string): { decision: "deny"; reason: string } => ({
     decision: "deny",
     reason: `branch "${name}" doesn't follow <type>/<description> (types: ${branchTypes(config).join(", ")}; lowercase, digits, hyphens and dots), e.g. feat/${name.replace(/^[^/]*\//, "").toLowerCase().replace(/[^a-z0-9.]+/g, "-").replace(/^-+|-+$/g, "") || "my-change"}`,

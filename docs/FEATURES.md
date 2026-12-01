@@ -109,7 +109,7 @@ Defaults are what a fresh `saw init` gives you. "Key" is the setting that contro
 | A code prompt opens a full task (rules classifier, no model call); questions, chat and plan mode are skipped; `saw task reclassify` fixes it once | start | open | `routing.auto` |
 | Write-shaped shell commands (`>`, `tee`, `sed -i`, `mv`, `rm`, `git apply`) need an open task | on | on | `routing.mode` |
 | Every enforcement mode hard (routing, verify, tdd, tokens, style, sessions) | hard | soft | `*.mode` |
-| Branch names follow `<type>/<description>` (Conventional Branch: lowercase, digits, hyphens, dots); guard denies `switch -c`, `checkout -b`, `branch`, `worktree add -b` and pushes to other names | on | off | `branch.enforce_names`, `branch.types` |
+| Branch names follow `<type>/<description>` (Conventional Branch: lowercase, digits, hyphens, dots); guard denies `switch -c`, `checkout -b`, `branch`, `worktree add -b` and pushes to other names (the default branch `main`/`master`/`branch.base` is exempt; committing on it is still blocked by `features.branch_guard`) | on | off | `branch.enforce_names`, `branch.types` |
 | Base branch detected (`gh`, `origin/HEAD`, `main`, `master`), cached a day | auto | main | `branch.base`, `repo.protect.branch` |
 | Fetch and fast-forward the branch at task start (never rebases) | on | off | `branch.fast_forward` |
 | Signed reviews: only a reviewer subagent's verdict, signed at SubagentStop, passes a review check; `saw task record code_review` from the main session doesn't count | signed | off | `verify.require_review_evidence` |

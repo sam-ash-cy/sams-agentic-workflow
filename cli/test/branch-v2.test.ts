@@ -88,6 +88,14 @@ test("guard denies creating or pushing a branch whose name breaks the convention
   expect(g("git push origin feat/x >out.log 2> err.log")).toBeUndefined();
   expect(g("git switch -c feat/x 2>/dev/null")).toBeUndefined();
   expect(g("git push origin claude/x 2>&1")).toBe("deny");
+  // The default branch is exempt from the naming rule.
+  expect(g("git switch -c main")).toBeUndefined();
+  expect(g("git checkout -b master")).toBeUndefined();
+  expect(g("git branch -m master main")).toBeUndefined();
+  expect(g("git push -u origin main", "main")).toBeUndefined();
+  expect(g("git push origin 1f88f06:main")).toBeUndefined();
+  expect(g("git push origin HEAD:refs/heads/main")).toBeUndefined();
+  expect(g("git switch -c mainline")).toBe("deny");
 });
 
 test("assisted leaves branch names to the v1 rules", () => {
