@@ -43,10 +43,31 @@ Presets extend `profiles.ts` (`saw profile apply`); the existing `solo|team|stri
 - `saw org doctor` reports missing connectors, unreachable runners, roles with no eval, gates with no owner, and budgets unset.
 - `saw org undo` restores the previous config snapshot.
 
+### Zero-setup defaults
+
+The default path asks almost nothing: a fresh install works with every recommended setting on.
+
+- **Recommended preset is the default.** Bootstrap and `saw setup` with no answers apply `recommended`: the `solo-feature` team, `gated` autonomy, and every feature group below switched on. Each wizard question shows its default, so the user can accept everything with Enter.
+- **Built-in mods installed by default.** The bootstrap installs `guardrail-hook`, `context-saver`, `context-guard`, `dashboard-pane` and `prompt-band`. The prompt band comes with three buttons: **Improve**, **Handoff** and **Review**. `--no-mods` skips them, and `saw mod remove <name>` takes one out.
+- **Feature groups.** `features.*` flags are grouped so they can be managed as a block. Each group has a single switch (`saw config set groups.<g> on|off`), and each flag inside a group can still be set on its own; a flag set by hand wins over its group.
+  - **safety:** guard, secrets, dependency checks
+  - **quality:** gate, reviews, test-first
+  - **context:** token budgets, auto-compact, Trail
+  - **team:** planner, autopilot, review sessions
+- **Three slash commands, split by scope:**
+  - `/saw-task`: one change, one PR. Picks the tier and playbook from plain words and runs `saw task start`. Covers features, bugs and refactors.
+  - `/saw-plan`: a goal that takes several PRs. The planner breaks it into units, then they run one by one or on autopilot.
+  - `/saw-setup`: global, project or business setup (the business case is a preset, not a separate command).
+- **Setup actually sets things up.** On an existing repo, setup:
+  - detects the stack and writes `[checks]` (format, lint, typecheck, test) from the scripts it finds;
+  - if there are no tests, offers to scaffold a runner and one example test, and offers a CI workflow (asks first, because CI is outward-facing);
+  - fills blank docs from the code (`saw docs refresh`, also runnable later).
+- **Dashboard pane and settings page.** Settings are shown by group, each with its own toggle, plus a "reset to preset" button. The pane opens on first run.
+
 ## Expected touch points
 
-New: `cli/src/setup.ts`, `cli/src/org/{preset,role-builder,export,doctor,snapshot}.ts`, `templates/presets/*.toml`, `templates/packs/core/roles/org-admin.md`.
-Changed: `profiles.ts`, `init.ts`, `skills/workflow-setup`, `skills/saw-settings`, `docs/STARTUP.md`, `bootstrap.sh`, `bootstrap.ps1`, Console views from plan 06.
+New: `cli/src/setup.ts`, `cli/src/setup/{detect-stack,scaffold-tests,docs-refresh}.ts`, `skills/saw-task`, `skills/saw-plan`, `skills/saw-setup`, `cli/src/org/{preset,role-builder,export,doctor,snapshot}.ts`, `templates/presets/*.toml`, `templates/packs/core/roles/org-admin.md`.
+Changed: `defaults.ts` (feature groups), `dashboard-settings.ts`, `mods/dashboard-pane`, `mods/prompt-band` (default buttons), `profiles.ts`, `init.ts`, `skills/workflow-setup`, `skills/saw-settings`, `docs/STARTUP.md`, `bootstrap.sh`, `bootstrap.ps1`, Console views from plan 06.
 
 ## Steps (failing test first where code changes)
 
@@ -59,6 +80,11 @@ Changed: `profiles.ts`, `init.ts`, `skills/workflow-setup`, `skills/saw-settings
 7. `saw org export`.
 8. Console wizard, reusing the same plan builder.
 9. Skill and docs updates.
+10. Feature groups in `defaults.ts`, with a group switch that individual flags override.
+11. Bootstrap installs the default mods; prompt-band ships Improve, Handoff and Review.
+12. `/saw-task`, `/saw-plan`, `/saw-setup` skills.
+13. Stack detection writing `[checks]`; test and CI scaffolding behind a confirm; `saw docs refresh`.
+14. Grouped dashboard settings with "reset to preset".
 
 ## Testing
 
@@ -75,6 +101,8 @@ Changed: `profiles.ts`, `init.ts`, `skills/workflow-setup`, `skills/saw-settings
 - From a clean repo, one command yields a team that passes `saw org doctor`.
 - Every preset is covered by a golden test.
 - No file is written before the confirm step.
+- A fresh bootstrap with no answers leaves the five default mods installed and every feature group on.
+- On a repo with a test script, setup writes `[checks]` so `saw run test` works with no edits.
 - `org-admin` cannot change guardrails or its own grants.
 - Time from bootstrap to first handoff is recorded in the eval and stays under a set bound.
 
