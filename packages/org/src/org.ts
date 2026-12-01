@@ -3,7 +3,7 @@
 // org.max_retries, blocks it and escalates), then pick and start new runs. State lives in
 // .saw/org/dispatch.json, under a lock, so ticks from different processes don't collide.
 
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, rmSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, linkSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { buildAssignment } from "./assignment";
 import { recordRun, spendToday } from "./budget";
@@ -272,8 +272,27 @@ async function withMarker<T>(cwd: string, fn: () => Promise<T>, waitMs = 0): Pro
   try {
     return await fn();
   } finally {
+    // Rename first (atomic), so the token is checked on a file no other process can reach:
+    // checking the marker path and then unlinking it could remove a successor's marker.
+    const mine = `${marker}.release-${process.pid}-${Math.random().toString(36).slice(2, 10)}`;
     try {
-      if (readFileSync(marker, "utf8") === token) unlinkSync(marker);
+      renameSync(marker, mine);
+      const fd = openSync(mine, "r");
+      let text: string;
+      try {
+        text = readFileSync(fd, "utf8");
+      } finally {
+        closeSync(fd);
+      }
+      // Not ours (broken and retaken meanwhile): put it back unless a newer marker exists.
+      if (text !== token) {
+        try {
+          linkSync(mine, marker);
+        } catch {
+          // A newer marker holds the path.
+        }
+      }
+      unlinkSync(mine);
     } catch {
       // Gone already.
     }
