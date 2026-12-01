@@ -5,7 +5,7 @@
 // Stage changes check the stage's gate and the next stage's required artifacts.
 
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import type { Table } from "../../../cli/src/core-api";
 import { logEvent } from "../../../cli/src/core-api";
@@ -173,8 +173,8 @@ export function withLock<T>(path: string, fn: () => T, opts: { waitMs?: number }
       const code = (e as NodeJS.ErrnoException).code;
       if (code !== "EEXIST" && !TRANSIENT.has(code ?? "")) throw e;
       try {
-        const holder = readFileSync(lock, "utf8");
-        if (lockStale(holder, Date.now() - statSync(lock).mtimeMs)) {
+        const { text: holder, mtimeMs } = readWithMtime(lock);
+        if (lockStale(holder, Date.now() - mtimeMs)) {
           breakLock(lock, holder);
           continue;
         }
@@ -513,4 +513,14 @@ export function moveItem(cwd: string, config: Table, id: string, target: MoveTar
   if (r.ok) logEvent(cwd, config, "info", "board.move", `${id} -> ${target.stage ?? target.state}`, { item: id, stage: r.item.stage, state: r.item.state, by: who });
   else if (gateRefused) logEvent(cwd, config, "warn", "board.gate", r.reason, { item: id });
   return r;
+}
+
+// Read a file and its mtime through one descriptor, so the two can't come from different files (CodeQL js/file-system-race).
+function readWithMtime(path: string): { text: string; mtimeMs: number } {
+  const fd = openSync(path, "r");
+  try {
+    return { text: readFileSync(fd, "utf8"), mtimeMs: fstatSync(fd).mtimeMs };
+  } finally {
+    closeSync(fd);
+  }
 }
