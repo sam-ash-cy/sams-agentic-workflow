@@ -58,6 +58,21 @@ function reviewKey(create: boolean): Buffer | undefined {
   return key;
 }
 
+// HMAC-SHA256 of a payload with the machine's review key, for the subagent-signed
+// review records (signed-review.ts). create: make the key on first use.
+export function keyedDigest(payload: string, create: boolean): string | undefined {
+  const key = reviewKey(create);
+  return key ? createHmac("sha256", key).update(payload).digest("hex") : undefined;
+}
+
+// Constant-time comparison of two hex digests.
+export function sameDigest(a: string | undefined, b: string | undefined): boolean {
+  if (!a || !b || !/^[0-9a-f]+$/.test(a) || !/^[0-9a-f]+$/.test(b)) return false;
+  const x = Buffer.from(a, "hex");
+  const y = Buffer.from(b, "hex");
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
 function signature(key: Buffer, r: ReviewRecord, report: string): string {
   const digest = createHash("sha256").update(report).digest("hex");
   return createHmac("sha256", key).update(JSON.stringify([r.at, r.unit, r.kind, r.mode, r.findings, r.verdict ?? null, r.how ?? null, digest])).digest("hex");

@@ -1,0 +1,4 @@
+# Same isolating preload as the root bunfig.toml, for `bun test` run from cli/ (Bun reads
+# bunfig.toml from the working directory only).
+[test]
+preload = ["./test/setup.ts"]

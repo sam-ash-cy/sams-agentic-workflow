@@ -1,3 +1,2 @@
-Use the router for: <feature, one or two sentences>.
-Plan or ticket: <docs/plans/... or link>.
-Classify it, say the tier and playbook in one line, then follow that path. Write the acceptance criteria before any code. Report with `saw task status` at the end.
+Run `saw next` (or `saw next --ticket <ref> --title "<title>"` for a ticket).
+It writes the spec in docs/features/ and opens the task. Fill in the spec's Files in scope, check its acceptance criteria and risk flags with me if any look wrong, then build it test first. Report with `saw task status` at the end.

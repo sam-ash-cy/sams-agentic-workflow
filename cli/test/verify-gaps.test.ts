@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolve } from "../src/config";
+import { committedRepo } from "./helpers";
 import { guardCommand, guardHook } from "../src/guard";
 import { run } from "../src/main";
 import { readMetrics } from "../src/metrics";
@@ -21,16 +22,7 @@ const git = (cwd: string, ...args: string[]): void => {
 
 // A saw project that is also a git repo with one commit; workflow.toml is the project layer.
 function repo(toml = HARD + CHECKS): string {
-  const cwd = mkdtempSync(join(tmpdir(), "saw-gaps-"));
-  writeFileSync(join(cwd, "workflow.toml"), toml);
-  writeFileSync(join(cwd, "a.ts"), "export const a = 1;\n");
-  git(cwd, "init", "-q");
-  git(cwd, "config", "user.email", "t@example.com");
-  git(cwd, "config", "user.name", "t");
-  git(cwd, "config", "commit.gpgsign", "false");
-  git(cwd, "add", "-A");
-  git(cwd, "commit", "-q", "-m", "init");
-  return cwd;
+  return committedRepo("saw-gaps-", { "workflow.toml": toml, "a.ts": "export const a = 1;\n" });
 }
 
 // The project's config, plus an extra layer outside the repo (so it isn't a change in the tree).
@@ -206,4 +198,4 @@ test("saw task --accept, accept add and record accept:<n> through the CLI", () =
   expect(run(["task", "report"], cwd)).toBe(0);
   expect(run(["task", "record", "accept:3", "pass", "--note", "manual check"], cwd)).toBe(0);
   expect(run(["task", "end"], cwd)).toBe(0);
-});
+}, 30_000); // a dozen CLI runs against a real repo

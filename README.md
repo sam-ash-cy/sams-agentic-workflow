@@ -59,6 +59,8 @@ sh bootstrap.sh                 # Windows: .\bootstrap.ps1
 saw init --upgrade              # in each project
 ```
 
+Coming from 1.x: [docs/how-to/upgrade-v2.md](docs/how-to/upgrade-v2.md).
+
 ## Features
 
 | | |

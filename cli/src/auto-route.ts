@@ -39,7 +39,7 @@ export const RULES: Rule[] = [
 const CHANGE = /^do\b|\b(fix\w*|add|rotate|rewrite|implement|build|create|refactor|rename|change|update|remove|delete|migrate|write|make|move|replace|bump|upgrade|wire|port|support|introduce|set ?up|configure|edit|tweak|harden|scaffold|bootstrap|prototype|spike|integrate|audit|convert|extract|split|merge|clean ?up|optimi[sz]e|speed up|deploy)\b/;
 // A question form ("a fix" alone isn't a bug signal: "fix the typo" stays trivial). "can you / could you / please" asks for work, so it's not a question.
 // Yes/no questions ("is it…?", "does it…?") end in "?" and are caught by that.
-const QUESTION = /^(what|why|how|where|when|which|who|whose|explain|describe|tell me|show me)\b/;
+const QUESTION = /^(what|why|how|where|when|which|who|whose|explain|describe|tell me|show me|summari[sz]e|recap|walk me through)\b/;
 const REQUEST = /^(can|could|would|will) you\b|^please\b/;
 
 const TIER_RANK = ["trivial", "standard", "complex", "critical"];

@@ -1,2 +1,2 @@
-Use the router: this is a foundation task. Run `saw init --dry-run`, show me what it would add, and wait for my OK before writing anything.
-Then grill me on goals, users, constraints and stack, one round at a time with your recommendation for each. Record each settled decision as an ADR in docs/decisions/. Finish with a staged roadmap in docs/plans/roadmap.md and wait for my approval.
+Use the router: this is a foundation task. Run `saw start --dry-run`, show me what it would add, and wait for my OK. Then run `saw start`.
+Run the interview it prints: one question at a time, with your recommendation and why, and wait for my answer. Record each settled decision as an ADR in docs/decisions/ (the stack in a `stack:` block). If there's a UI, run the design playbook for the direction. Finish with docs/plans/roadmap.md, features of about one hour each, run `saw roadmap check`, and stop: I approve it with `saw roadmap approve` in my own terminal.

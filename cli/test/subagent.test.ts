@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { resolve } from "../src/config";
 import { guardHook } from "../src/guard";
 import { subagentEdits, subagentHook } from "../src/subagent";
-import { gate, startTask } from "../src/task";
+import { currentTask, gate, startTask } from "../src/task";
 
 const CHECKS = '[checks]\ntest = "exit 0"\n';
 const HARD = '[routing]\nmode = "hard"\n[verify]\nmode = "hard"\n';
@@ -42,10 +42,12 @@ function transcript(dir: string, paths: string[]): string {
 
 const decision = (out: Record<string, unknown> | undefined): string | undefined => (out?.hookSpecificOutput as { permissionDecision?: string } | undefined)?.permissionDecision;
 
-test("the routing edit guard applies to a subagent's edit (agent_id set)", () => {
+test("the routing edit guard applies to a subagent's edit (agent_id set): it opens the task", () => {
   const { cwd, config } = repo();
   const out = guardHook(config, { tool_name: "Edit", session_id: "s1", agent_id: "agent-1", tool_input: { file_path: join(cwd, "a.ts") } }, cwd);
-  expect(decision(out)).toBe("deny");
+  // Routing no longer denies; later guards (tests first) still may.
+  expect(String((out?.hookSpecificOutput as { permissionDecisionReason?: string } | undefined)?.permissionDecisionReason ?? "")).not.toContain("routing:");
+  expect(currentTask(cwd)?.provisional).toBe(true);
 });
 
 test("the verify commit guard applies to a subagent's git commit", () => {

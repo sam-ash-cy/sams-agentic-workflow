@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "saw team file",
+  "type": "object",
+  "required": [
+    "id",
+    "members",
+    "lead",
+    "process"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,63}$"
+    },
+    "title": {
+      "type": "string"
+    },
+    "members": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "lead": {
+      "type": "string"
+    },
+    "process": {
+      "type": "string"
+    },
+    "budget_usd": {
+      "type": "number",
+      "minimum": 0
+    }
+  }
+}

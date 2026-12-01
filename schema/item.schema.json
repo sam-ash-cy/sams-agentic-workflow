@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "saw board item",
+  "type": "object",
+  "required": [
+    "id",
+    "rev",
+    "kind",
+    "parent",
+    "title",
+    "process",
+    "stage",
+    "owner",
+    "priority",
+    "state",
+    "accept",
+    "artifacts",
+    "evidence",
+    "budget",
+    "claimed_by",
+    "lease_until",
+    "created",
+    "updated"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^(?:gol|epc|itm)_[0-9a-z]{6,40}$"
+    },
+    "rev": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "kind": {
+      "enum": [
+        "goal",
+        "epic",
+        "item"
+      ]
+    },
+    "parent": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^(?:gol|epc|itm)_[0-9a-z]{6,40}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "process": {
+      "type": "string"
+    },
+    "stage": {
+      "type": "string"
+    },
+    "owner": {
+      "type": "string"
+    },
+    "priority": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9
+    },
+    "state": {
+      "enum": [
+        "ready",
+        "claimed",
+        "blocked",
+        "waiting_human",
+        "done",
+        "cancelled"
+      ]
+    },
+    "accept": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "check",
+          "result",
+          "at"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "check": {
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "pass",
+              "fail"
+            ]
+          },
+          "at": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tokens": {
+          "type": "number",
+          "minimum": 0
+        },
+        "usd": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "claimed_by": {
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "lease_until": {
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "created": {
+      "type": "string"
+    },
+    "updated": {
+      "type": "string"
+    },
+    "tier": {
+      "enum": [
+        "trivial",
+        "standard",
+        "complex",
+        "critical"
+      ]
+    },
+    "rework": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

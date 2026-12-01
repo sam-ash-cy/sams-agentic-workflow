@@ -1,0 +1,7 @@
+{
+  "name": "saw-org",
+  "version": "2.0.0-beta.1",
+  "description": "saw's opt-in org module: roles, teams and processes for a team of agents. Needs sams-agentic-workflow; turn it on with saw org enable. Released with saw (ADR 0005).",
+  "license": "MIT",
+  "keywords": ["org", "roles", "teams", "processes", "multi-agent"]
+}

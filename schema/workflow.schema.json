@@ -60,6 +60,10 @@
           "type": "boolean",
           "default": true
         },
+        "bus_github": {
+          "type": "boolean",
+          "default": false
+        },
         "retro": {
           "type": "boolean",
           "default": true
@@ -119,6 +123,28 @@
         "task_skills": {
           "type": "boolean",
           "default": true
+        },
+        "insights": {
+          "type": "boolean",
+          "default": true
+        },
+        "context": {
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+    "pipeline": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "stages": {
+          "type": "array",
+          "default": [
+            "grill",
+            "skills",
+            "docs"
+          ]
         }
       }
     },
@@ -303,6 +329,10 @@
             "spawn_sessions": {
               "type": "string",
               "default": "ask"
+            },
+            "bus_post": {
+              "type": "string",
+              "default": "ask"
             }
           }
         }
@@ -316,6 +346,141 @@
         "strict",
         "relaxed"
       ]
+    },
+    "automation": {
+      "type": "string",
+      "default": "auto",
+      "enum": [
+        "auto",
+        "assisted",
+        "manual"
+      ]
+    },
+    "org": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "business": {
+          "type": "string",
+          "default": ""
+        },
+        "default_team": {
+          "type": "string",
+          "default": ""
+        },
+        "default_process": {
+          "type": "string",
+          "default": "sdlc-v1"
+        },
+        "max_concurrent": {
+          "type": "number",
+          "default": 3
+        },
+        "tick_seconds": {
+          "type": "number",
+          "default": 60
+        },
+        "max_retries": {
+          "type": "number",
+          "default": 2
+        },
+        "budget_usd": {
+          "type": "number",
+          "default": 0
+        }
+      }
+    },
+    "sdlc": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_rework": {
+          "type": "number",
+          "default": 3
+        }
+      }
+    },
+    "runners": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "default": {
+          "type": "string",
+          "default": "worktree",
+          "enum": [
+            "worktree",
+            "session",
+            "subagent"
+          ]
+        },
+        "worktree": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            }
+          }
+        },
+        "session": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            }
+          }
+        },
+        "subagent": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            }
+          }
+        }
+      }
+    },
+    "bus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "transport": {
+          "type": "string",
+          "default": "fs",
+          "enum": [
+            "fs",
+            "git",
+            "github"
+          ]
+        },
+        "branch": {
+          "type": "string",
+          "default": "saw-org"
+        },
+        "retention_days": {
+          "type": "number",
+          "default": 90
+        }
+      }
+    },
+    "board": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lease_minutes": {
+          "type": "number",
+          "default": 30
+        }
+      }
     },
     "branch": {
       "type": "object",
@@ -332,6 +497,46 @@
             "branch",
             "worktree",
             "auto"
+          ]
+        },
+        "types": {
+          "type": "array",
+          "default": [
+            "feat",
+            "fix",
+            "hotfix",
+            "plan",
+            "docs",
+            "refactor",
+            "test",
+            "chore",
+            "ci",
+            "perf",
+            "build",
+            "revert",
+            "release"
+          ]
+        },
+        "enforce_names": {
+          "type": "boolean",
+          "default": false
+        },
+        "fast_forward": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "trail": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "default": "soft",
+          "enum": [
+            "soft",
+            "hard"
           ]
         }
       }
@@ -372,7 +577,8 @@
           "enum": [
             "off",
             "suggest",
-            "open"
+            "open",
+            "start"
           ]
         },
         "trivial_max_files": {
@@ -516,6 +722,72 @@
             "ui_verify": {
               "type": "string",
               "default": "mid"
+            },
+            "implementer": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "trivial": {
+                  "type": "string",
+                  "default": ""
+                },
+                "standard": {
+                  "type": "string",
+                  "default": ""
+                },
+                "complex": {
+                  "type": "string",
+                  "default": ""
+                },
+                "critical": {
+                  "type": "string",
+                  "default": ""
+                }
+              }
+            },
+            "reviewer": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "trivial": {
+                  "type": "string",
+                  "default": ""
+                },
+                "standard": {
+                  "type": "string",
+                  "default": ""
+                },
+                "complex": {
+                  "type": "string",
+                  "default": ""
+                },
+                "critical": {
+                  "type": "string",
+                  "default": ""
+                }
+              }
+            },
+            "second_opinion": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "trivial": {
+                  "type": "string",
+                  "default": ""
+                },
+                "standard": {
+                  "type": "string",
+                  "default": ""
+                },
+                "complex": {
+                  "type": "string",
+                  "default": ""
+                },
+                "critical": {
+                  "type": "string",
+                  "default": ""
+                }
+              }
             }
           }
         },
@@ -614,6 +886,42 @@
         }
       }
     },
+    "budgets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "task": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "trivial": {
+              "type": "number",
+              "default": 0
+            },
+            "standard": {
+              "type": "number",
+              "default": 0
+            },
+            "complex": {
+              "type": "number",
+              "default": 0
+            },
+            "critical": {
+              "type": "number",
+              "default": 0
+            }
+          }
+        },
+        "daily_usd": {
+          "type": "number",
+          "default": 0
+        },
+        "max_turns": {
+          "type": "number",
+          "default": 0
+        }
+      }
+    },
     "checks": {
       "type": "object",
       "additionalProperties": {
@@ -642,7 +950,8 @@
           "enum": [
             "off",
             "agent",
-            "review_session"
+            "review_session",
+            "signed"
           ]
         },
         "mode": {
@@ -659,6 +968,59 @@
             "type": "string"
           },
           "default": []
+        },
+        "low_risk": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "paths": {
+              "type": "array",
+              "default": [
+                "**/*.md",
+                "**/*.mdx",
+                "**/*.rst",
+                "**/*.adoc",
+                "docs/**/*.{txt,png,jpg,jpeg,gif,webp}"
+              ]
+            },
+            "exclude": {
+              "type": "array",
+              "default": [
+                "**/skills/**",
+                "**/agents/**",
+                "**/.agents/**",
+                "**/hooks/**",
+                "**/prompts/**",
+                "**/playbooks/**",
+                "**/commands/**",
+                "**/rules/**",
+                "**/roles/**",
+                "**/.ai/**",
+                "**/global/**",
+                "**/templates/**",
+                "**/mods/**",
+                "**/.github/**",
+                "**/.claude/**",
+                "**/.cursor/**",
+                "**/CLAUDE*.md",
+                "**/AGENTS*.md",
+                "**/SKILL.md",
+                "**/GEMINI*.md",
+                "**/*.instructions.md",
+                "**/.gitlab-ci*",
+                "docs/COMMANDS.md",
+                "docs/about-me.md"
+              ]
+            },
+            "run": {
+              "type": "array",
+              "default": []
+            },
+            "trivial_max_lines": {
+              "type": "number",
+              "default": 0
+            }
+          }
         }
       }
     },

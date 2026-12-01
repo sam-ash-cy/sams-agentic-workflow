@@ -1,0 +1,9 @@
+{
+  "name": "@sams-agentic-workflow/org",
+  "version": "2.0.0-beta.1",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "saw's opt-in org module: roles, teams and processes. Released with saw; see docs/decisions/0005-core-lifecycle-org-module.md.",
+  "main": "src/cli.ts"
+}

@@ -1,9 +1,9 @@
 {
   "name": "sams-agentic-workflow",
-  "version": "1.0.4",
+  "version": "2.0.0-beta.4",
   "private": true,
   "license": "MIT",
   "type": "module",
   "bin": { "saw": "bin/saw" },
-  "scripts": { "test": "bun test --preload ./cli/test/setup.ts --path-ignore-patterns='mods/*/tests/**'", "saw": "bun cli/src/main.ts", "test:mods": "bun cli/src/main.ts mods check" }
+  "scripts": { "test": "bun cli/test/run-sharded.ts", "test:serial": "bun test --timeout 15000 --path-ignore-patterns='mods/*/tests/**'", "saw": "bun cli/src/main.ts", "test:mods": "bun cli/src/main.ts mods check" }
 }

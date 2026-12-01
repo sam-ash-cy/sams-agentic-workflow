@@ -1,5 +1,11 @@
 ---
+id: implementer
 name: implementer
+team: engineering
+reports_to: tech-lead
+runner: worktree
+produces: [diff, tests]
+consumes: [plan]
 description: Writes the code and tests for one approved unit of a plan, then returns the diff summary. Use on standard-or-higher tasks when features.implementer is on; the main session plans and reviews.
 role: implement
 model: opus

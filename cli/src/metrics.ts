@@ -5,8 +5,10 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Table } from "./defaults";
+import { readEvents, type WorkflowEvent } from "./events";
 import { readReviews } from "./review-session";
 import { checkResults, taskStatus, type Label, type Status, type Task } from "./task";
+import { trailRan } from "./trail";
 
 export interface TaskMetric {
   at: string;
@@ -19,7 +21,42 @@ export interface TaskMetric {
   duration_s: number;
   tokens?: number;
   tokens_source?: "flag" | "transcript";
+  // Bus and board activity during the task (plan 02), when there was any.
+  bus?: BusMetric;
+  // Plan 14 9.8: a trail call ran during the task (the guard's marker).
+  trail?: boolean;
 }
+
+export interface BusMetric {
+  messages: Record<string, number>;
+  refused: number;
+  claims: number;
+  claim_conflicts: number;
+  moves: number;
+  gate_refusals: number;
+  syncs: number;
+}
+
+// Counts from the bus and board events in the event log (bus.*, board.*).
+export function busMetrics(events: WorkflowEvent[]): BusMetric {
+  const m: BusMetric = { messages: {}, refused: 0, claims: 0, claim_conflicts: 0, moves: 0, gate_refusals: 0, syncs: 0 };
+  for (const e of events) {
+    if (e.kind === "bus.send") {
+      const type = String(e.data?.type ?? "unknown");
+      m.messages[type] = (m.messages[type] ?? 0) + 1;
+    } else if (e.kind === "bus.refused") m.refused++;
+    else if (e.kind === "board.claim") {
+      if (e.data?.won) m.claims++;
+      else m.claim_conflicts++;
+    }
+    else if (e.kind === "board.move") m.moves++;
+    else if (e.kind === "board.gate") m.gate_refusals++;
+    else if (e.kind === "bus.sync") m.syncs++;
+  }
+  return m;
+}
+
+const busActive = (m: BusMetric): boolean => Object.keys(m.messages).length + m.refused + m.claims + m.claim_conflicts + m.moves + m.gate_refusals + m.syncs > 0;
 
 // Sums usage on transcript entries at or after `since`. The transcript format
 // isn't a documented API, so anything unexpected yields undefined.
@@ -62,7 +99,10 @@ export function buildMetric(cwd: string, config: Table, task: Task, tokens?: num
     rework: fails.length,
     findings,
     duration_s: Math.max(0, Math.round((now.getTime() - Date.parse(task.started)) / 1000)),
+    trail: trailRan(cwd, task.started),
   };
+  const bus = busMetrics(readEvents(cwd).filter((e) => e.at >= task.started && (e.kind.startsWith("bus.") || e.kind.startsWith("board."))));
+  if (busActive(bus)) metric.bus = bus;
   if (tokens !== undefined) {
     metric.tokens = tokens;
     metric.tokens_source = "flag";

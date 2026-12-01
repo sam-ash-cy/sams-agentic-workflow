@@ -26,6 +26,30 @@ saw init --upgrade --dry-run
 saw doctor --hooks
 ```
 
+## Project lifecycle
+
+Start a project once, then continue it one feature at a time (plan 14 WP12).
+
+| Command | What it does |
+|---|---|
+| `saw start [--dry-run] [--branch <b>]` | Runs `saw init` when there's no `workflow.toml`, writes a skeleton `docs/plans/roadmap.md`, prints the architecture interview (goal, users, type, language, framework, data, auth, UI, tests, deploy, constraints, each with a recommendation; on a repo with code, only what the files don't say) and opens a complex foundation task (default branch `feat/foundation`) whose acceptance criteria are the ADRs, a passing roadmap check and the owner's approval. |
+| `saw roadmap [status]` | The roadmap's items, their status (`todo`, `doing`, `done`, `dropped`), whether it is approved, and the next item. |
+| `saw roadmap check` | Problems that block approval (no accept line, unknown status, tier or `needs:` slug, a dependency cycle, a bad slug) and size warnings (tier complex or critical, or more than 5 accept lines: likely more than an hour). Exits 1 on a problem. |
+| `saw roadmap approve` | Owner only, in your own terminal outside Claude Code (same check as `saw task waive`). Signs the items' content with the machine's review key in `.saw/roadmap-approval.json`. Moving an item through its statuses keeps the approval; changing an item's text, tier, needs, accept or adr lines needs approving again. |
+| `saw next [--dry-run] [--branch <b>]` | Takes the item in progress, or the first `todo` item whose `needs:` are done or dropped, writes its spec `docs/features/<slug>.md` (kept if it exists), marks it `doing` and opens a feature task (branch `feat/<slug>`) with its acceptance criteria. Refuses while another task is open or the roadmap isn't approved. |
+| `saw next --ticket <ref> [--title "<t>"] [--tier <t>] [--accept "<c>"]...` | The same from a ticket, with no roadmap needed: the slug comes from the title or the ticket reference. |
+
+The spec is the done contract: acceptance criteria, files in scope, tests, docs to update, ADR needed?, risk flags. Risk flags come from the feature's words and the stack; auth, payments and data (migration, schema) raise the task to critical. An edited spec's acceptance criteria win over the roadmap's. A Verified `saw task end` marks the item `done` and the spec `status: shipped`. Each feature runs as one unit in the session: `unitPlan` in `cli/src/roadmap.ts` is the hook point for the unit dispatcher and handoffs (plan 14 WP3).
+
+`saw init` on a repo that already has code (a manifest, or source files in the top two levels) detects the stack (type, language, package manager, framework, tests, UI, data, auth, deploy), records it in `docs/decisions/NNNN-stack.md` with a front matter `stack:` block unless an ADR already has one, and fills AGENTS.md's blank command lines from `package.json` scripts.
+
+```bash
+saw start
+saw roadmap check
+saw roadmap approve   # you, in your own terminal
+saw next
+```
+
 ## Configuration commands
 
 | Command | What it does |
@@ -37,6 +61,27 @@ saw doctor --hooks
 | `saw config set <key> <value> [--scope global\|project\|local]` | Validates and writes one key, keeping the file's comments. Default scope: project. Lists are JSON. There is no dry run: it writes. |
 | `saw config unset <key> [--scope ...]` | Removes a key from that layer. |
 | `saw explain <key>` | The value in every layer, which one won, and why one was ignored. |
+| `saw role list \| show <id> \| new <id>` | Roles from the project (`roles/`), business, `~/.saw/roles/` and built-in scopes; nearest wins by id for prose and model, grants are intersected across all of them. `new` writes `roles/<id>.md`. |
+| `saw team list \| show <id>` | `teams/<id>.toml`: members, lead, process. |
+| `saw process show <id>` | `processes/<id>.toml`: stages, owners, gates and transitions. Built in: `sdlc-v1` (the v1 tier paths) and `sdlc` (the engineering pack's dev-team lifecycle, below). |
+| `saw board` / `msg` / `bus` / `org tick\|run\|stop\|status` | Part of the org module (ADR 0005): saw core runs them in `packages/org` only when `org.enabled` is on (`saw org enable`); otherwise they exit 1. `org tick\|run` start sessions, so they follow `features.parallel_sessions`, `features.worktrees` and `autonomy.actions.spawn_sessions`. |
+| `saw org lint` | Checks every role, team and process file against its schema, and each process graph: unreachable stages, unknown owners, cycles with no gate, and a role that `consumes` something no role `produces`. Exits 1 on a problem. |
+| `saw org standup` | A digest from the board and threads, no model call: done in the last day, in progress, blocked, waiting on you, and messages to you nobody has acked. |
+| `saw board add "<title>" [--kind goal\|epic\|item] [--parent <id>] [--process <p>] [--stage <s>] [--priority <n>] [--tier <t>] [--accept "<c>"]...` | A work item under `.saw/org/board/<id>.json`, at the process's start stage (with `--tier`, the first stage that tier walks through; stages whose `tiers` leave it out are skipped, and `owners.<tier>` picks the owner) (default `org.default_process`), owned by that stage's role, `ready`. |
+| `saw board list [--state <s>] [--json] \| show <id>` | The board, by priority. An item whose lease expired reads as `ready` (a read writes nothing; the next write records it). |
+| `saw board claim <id> [--as <role>]` / `release <id>` | Take an item's lease for `board.lease_minutes`; the holder renews by claiming again. Of several claimers exactly one wins (compare-and-swap on `rev`); the rest exit 1. Release needs the holder. |
+| `saw board move <id> <stage> \| --state <state> [--as <role>]` | Change stage: only to one of the stage's `next`, only once its gate has passed (`check:<name>`, `review:<role>` or `human` evidence; `review:<role>` counts only when that role recorded it), and only if the next stage's `requires` artifacts are recorded. A refusal names the missing evidence or artifact. `--state done` needs the last stage's gate. |
+| `saw board rework <id> --body "<findings>" [--as <role>]` | Sends an item at a stage after `build` (in `sdlc`: verify, review) back to `build`, with the findings as a `review` message to the builder. Only the stage's owner or its `review:<role>` gate role may, never the builder. Each loop appends a line to `.saw/org/mistakes.jsonl` (stage sent back, fingerprint of the findings). The same fingerprint again, or more than `sdlc.max_rework` loops, leaves the item at its stage as `waiting_human` and escalates to you. |
+| `saw board evidence <id> <check> pass\|fail` / `artifact <id> <name> <path>` | What gates and handoffs check. `human` evidence is owner-only: refused inside Claude Code and with no terminal. `check:<name>` evidence is self-asserted by whoever records it; it isn't tied to `saw run` results. |
+| `saw msg send --to <role\|team:<id>\|topic:<id>\|human> --type <t> --body "<text>"` | Appends a message to a thread (`--thread`, or a new one) in `.saw/org/threads/`. Types: request, reply, handoff, decision, review, escalation, status. `--body-file` must be inside the project. Refused: an unknown sender or recipient, a body matching a secret pattern, `--trust internal` from an external origin (`SAW_ORIGIN=external`), a `handoff` without `--item` or with a missing artifact. `--type escalation` routes itself up `reports_to`, ending at `human`; with `--to <role>` (a disagreement) it goes to the lowest manager both report to, and a second escalation on the same thread goes to `human`. `--type decision --architectural` also writes an ADR draft in `docs/decisions/`. Sending as `human` is owner-only. |
+| `saw msg inbox [--as <role>] [--json]` / `ack <msg-id>` | Unacked messages addressed to the role, a team it is on, or a topic it `subscribes` to (`--as human`: the human inbox). An ack clears a message for the role that acked it; acking `--as human` is owner-only. |
+| `saw msg thread <id> [--export]` | One thread, oldest first, with who acked what. `--export`: JSON lines with secrets, home paths and emails redacted. |
+| `saw bus sync [--push] [--post]` | Exchange the board and threads through `bus.transport`. `git`: the orphan `bus.branch` (never main), plumbing only, retries a non-fast-forward push; pushing follows `safety.push` and `autonomy.actions.push` (`--push` when they say ask). Whatever is pulled is checked first: malformed items and records, messages holding a secret, and human evidence this copy didn't already have are dropped; a pulled `from: human` message is `trust: external`. `github` (needs `features.bus_github`): one issue per thread; `--post` when `autonomy.actions.bus_post` says ask; whatever is read back is `trust: external` and from `github:<from>`, and pulled acks are dropped. |
+| `saw bus prune [--dry-run]` | Deletes threads whose items are all `done` for longer than `bus.retention_days` (also run by every sync), and records a tombstone in `.saw/org/pruned.json` so no peer merges them back. |
+| `saw org tick` | One dispatch pass, no model call: syncs the bus, collects finished runs (a crash releases the item; after `org.max_retries` crashes the item is blocked and an escalation is posted), then claims ready items for their stage owner and starts that role's runner with an assignment (`prompts/assignment.md`). Skips a role, team or business at its daily budget, and caps runs at `org.max_concurrent` and the role's `max_concurrent`. |
+| `saw org run [--ticks N]` | Ticks every `org.tick_seconds` until `saw org stop` (or N ticks). Clears an earlier stop. |
+| `saw org stop` | Halts dispatch, stops every run at a safe point and releases its item, so nothing stays claimed without a live run. |
+| `saw org status` | What is running (role, runner, since), waiting, and blocked with the reason (`blocked: budget`, `max_concurrent`, `runner ... unavailable`). |
 | `saw profile list` | The profiles in [Profiles](#profiles). |
 | `saw profile show <name>` | What a profile sets, per layer. |
 | `saw profile apply <name> [--dry-run]` | Merges a profile key by key into the layers it names. Safe to run twice. |
@@ -245,7 +290,8 @@ Claude Code runs these from the plugin's `hooks/hooks.json`; you don't call them
 | `saw format-hook` | PostToolUse | Runs `checks.format` after each edit. |
 | `saw session-hook` | PreToolUse | One session per unit (`[sessions]`); blocks `gh pr create` until a review session is recorded when `[review_session]` is on. |
 | `saw failure-hook` | PostToolUseFailure | Logs failed tool calls to the event log; on a Figma MCP limit, points the agent at the browser. |
-| `saw session-start` | SessionStart | Warns when the session's model isn't `models.roles.plan`; adds the about-me profile to the context. |
+| `saw session-start` | SessionStart | Warns when the session's model isn't `models.roles.plan`; adds the about-me profile to the context. After a compact (`source: "compact"`) it puts the open task's state back: tier, playbook, phase, plan, checks still to run, reviewers to call, open findings. At startup it says once when a settings file uses old or deprecated keys (`saw migrate`). |
+| `saw pre-compact` | PreCompact | Prints what the compaction summary must keep: the open task, its step and the open review findings (from failing signed verdicts). Silent with no task open; never blocks. |
 | `saw subagent-hook` | SubagentStop | Reads the subagent's transcript for Edit/Write/MultiEdit/NotebookEdit targets in this repo: logs `subagent.edits` against the open task, or with no task open arms the same untasked-edit Stop check a main-session edit does. Never blocks. |
 | `saw style-check` | Stop | Warns (`soft`) or asks for a rewrite (`hard`) when a reply is over the word cap. |
 
@@ -255,6 +301,7 @@ Claude Code runs these from the plugin's `hooks/hooks.json`; you don't call them
 |---|---|---|---|---|
 | default | built in | n/a | n/a | nothing; every key has one |
 | global | `~/.saw/config.toml` (`$SAW_HOME`) | `global` | no | your preferences everywhere: style, vault path, names, Trail |
+| business | `~/.saw/businesses/<id>/business.toml` | n/a (edit the file) | no | settings shared by one business's projects; applies only when `org.business = "<id>"` and the file's `projects = [...]` lists this project's path |
 | project | `workflow.toml` | `project` (default) | yes | the team's checks, tiers, reviews, and guardrails that tighten |
 | local | `workflow.local.toml` | `local` | no | your loosened guardrails and experiments for this repo |
 
@@ -315,7 +362,7 @@ Later layers win; `--set` beats all of them for one call. From `workflow.toml`, 
 | `routing.critical_paths` | auth, secrets, migrations, `infra/`, `*.tf`, `.github/workflows/` globs | A changed path matching one makes the floor `critical`. Below the floor, the Stop gate and (verify.mode hard) the commit guard block until `saw task retier <tier>`. |
 | `enforcement` | `"custom"` | Top-level preset for the six enforcement modes. `strict`: `routing.mode`, `verify.mode`, `tdd.mode`, `tokens.mode`, `style.mode` and `sessions.mode` all `hard`; `relaxed`: all `soft`; `custom`: each key decides. The preset wins over the keys, and `saw config show --resolved` lists them with source `enforcement=<preset>`. **G** (a committed `workflow.toml` can go `strict`, never `relaxed`) |
 | `routing.auto` | `"open"` | With no task open in a saw project, the UserPromptSubmit hook classifies the prompt by fixed keyword and path rules (`RULES` in `cli/src/auto-route.ts`, no model call or network) into a tier and playbook; questions and other non-change prompts classify as none. `suggest`: the router nudge adds the proposed `saw task start` line. `open`: saw opens that task flagged provisional, and `verify.mode = "hard"` holds commits until `saw task retier <tier>` or `saw task start` confirms it; with `routing.mode = "soft"`, an edit made with no task open also opens a provisional standard / feature task, so the Stop gate doesn't block for untasked edits; under soft routing the Stop gate doesn't block a provisional task either (its status still shows, and `verify.mode = "hard"` still holds commits). `off`: neither. |
-| `routing.mode` | `"soft"` | `hard` (needs `features.verify_hook`, a project with `workflow.toml`): saw guard denies Edit/Write/MultiEdit/NotebookEdit of files in the repo while no task is open, naming the router skill, `saw task start --tier <t> --playbook <p>` and `saw task adhoc`. `.saw/`, `.claude/`, the repo's own top-level `plans/*.md` and paths outside the repo are exempt. `soft`: the router nudge and the Stop block only. Working-tree changes made without an edit tool (`sed -i`, redirects) are caught by the Stop block in both modes. |
+| `routing.mode` | `"soft"` | `hard` (needs `features.verify_hook`, a project with `workflow.toml`): an Edit/Write/MultiEdit/NotebookEdit of a file in the repo, or a write-shaped Bash command, with no task open opens a provisional standard / feature task and goes through, instead of being denied; the agent confirms or changes it with `saw task retier`, and commits stay held until it does. `.saw/`, `.claude/`, the repo's own top-level `plans/*.md` and paths outside the repo are exempt. `soft`: the router nudge and the Stop block only. Working-tree changes made without an edit tool (`sed -i`, redirects) are caught by the Stop block in both modes. |
 | `autonomy.level` | `"propose"` | `suggest` (never acts), `propose` (asks before outward-facing actions), `act`. **G** |
 | `autonomy.actions.commit` | `"ask"` | `never`, `ask` or `allow`. **G** |
 | `autonomy.actions.push` | `"never"` | **G** |
@@ -380,7 +427,7 @@ effort = "high"
 | `verify.<tier>.extends` | complex: `standard`; critical: `complex` | Inherit another tier's checks. |
 | `verify.mode` | `"soft"` | `hard` (needs `features.verify_hook`, a saw project with an open task): saw guard denies `git commit`, `git push` and `gh pr create` until the task is `Verified` and not below its tier floor, naming the failed and not-run checks. `soft`: only the Stop gate. With no task open, the same commands are denied while the working tree has changes (staged or not, untracked included) that the last `Verified` task close didn't record; a clean tree, or one matching that record, goes to the other rules, so closing a task unverified with `saw task end --reason` no longer lifts the hold. **G** (a committed `workflow.toml` can go hard, never soft) |
 | `verify.allow_unconfigured` | `[]` | Required mechanical checks that may have no `checks.<name>` command without blocking `Verified` (shown as skipped). Any other required check with no command makes the task `Not verified` ("not configured"). `saw config set verify.*` from the agent asks you first. |
-| `verify.require_review_evidence` | `"off"` | `off`; `agent` (a reviewer report via `--report`, or a review session); `review_session` (only a signed `saw review-session run`). **G** |
+| `verify.require_review_evidence` | `"off"` | `off`; `agent` (a reviewer report via `--report`, or a review session); `review_session` (only a signed `saw review-session run`); `signed` (only a reviewer subagent's signed verdict; the `automation = "auto"` default, see [below](#automation-baseline-keys-200-beta1)). **G** |
 
 ### `[sessions]`, `[review_session]`, `[audit]`
 
@@ -465,7 +512,91 @@ effort = "high"
 | `safety.no_secrets` | `true` | No reading `.env` files into the session (`.env.example` is fine). **G** |
 | `safety.deny` | `["rm -rf","git push --force","git push -f","curl \| sh"]` | Denied commands; spellings are normalised. Project entries are added. **G** |
 
+### Automation baseline keys (2.0.0-beta.1)
+
+`automation` sets the `auto` column as presets; a key set in the same layer wins, and from a committed `workflow.toml` the preset can't loosen a guarded key.
+
+| Key | Default (`auto`) | `assisted` | Purpose |
+|---|---|---|---|
+| `automation` | `"auto"` | | `auto`, `assisted` (v1's soft defaults) or `manual` (also `routing.auto = "off"`). `SAW_AUTOMATION` moves the built-in default. |
+| `routing.auto` | `"start"` | `"open"` | `start`: a code prompt opens a full task from the rules classifier (silent on questions, chat and plan mode) and fast-forwards first. |
+| `branch.types` | `feat fix hotfix plan docs refactor test chore ci perf build revert release` | same | Prefixes a branch name may use. `saw sync` writes them into the global CLAUDE.md between `<!-- saw:branch-types -->` markers (global layer only). |
+| `branch.enforce_names` | `true` | `false` | Guard denies creating or pushing a branch whose name isn't `<type>/<description>`. |
+| `branch.base`, `repo.protect.branch` | `"auto"` | `"main"` | `auto`: `gh repo view`, then `origin/HEAD`, then `main`, then `master`; cached in `.saw/base.json` for a day. |
+| `branch.fast_forward` | `true` | `false` | Fetch and fast-forward at task start when the tree is clean; never rebases. |
+| `trail.mode` | `"hard"` | `"soft"` | `hard`: raw grep, rg, cat, `sed -n` and head on source are denied until a trail call has run in the task. |
+| `verify.require_review_evidence` | `"signed"` | `"off"` | `signed`: only a reviewer subagent's verdict, signed by the SubagentStop hook (`.saw/signed-reviews.jsonl`, HMAC with the machine's review key), passes a review check, and only for the tree it reviewed (the git tree of HEAD plus every change, so committing the reviewed change keeps it valid and any later edit makes it stale); the main session's `saw task record code_review` is refused. **G** |
+| `verify.max_review_rounds` | `2` | `0` (no cap) | Signed verdicts a reviewer may give on one task without a pass. At the cap its check is "review cap reached": the Stop gate no longer blocks on it, and commit or push asks you, listing the open findings, instead of denying. Other missing checks still hold the work. Set your own cap with `saw config set verify.max_review_rounds <n>` in `~/.saw/config.toml` or `workflow.local.toml`; a committed `workflow.toml` can raise it or turn it off (`0`), never lower it. |
+| `verify.stop_block_cap` | `3` | `0` | Stop blocks in a row before Claude Code lets the agent stop; `saw sync` writes `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` (0 leaves Claude Code's default, and a value you set by hand is kept). |
+| `autonomy.actions.commit`, `autonomy.actions.push`, `safety.push` | `"allow"` | v1 levels | Commit and push without asking, only to a convention-named branch that isn't the base; force, `+refspec` and `--mirror` are denied, tags and branch deletes ask. `saw sync` writes the Claude Code rules: allow `git commit`/`git push`, ask `gh pr create`, deny force-push, merge and publish (tracked in `.saw/permission-rules.json`). **G** |
+| `models.roles.implementer.<tier>`, `models.roles.reviewer.<tier>`, `models.roles.second_opinion.critical` | mid/mid/strong/strong; strong for every reviewer; mid | v1 roles | D28 pairing: the stronger model goes where mistakes cost most. |
+| `budgets.task.<tier>`, `budgets.daily_usd`, `budgets.max_turns` | 1/5/15/30, 50, 200 | 0 (no cap) | Caps for headless runs (autopilot passes `--max-turns` and the per-item cap). |
+| `features.insights` | `true` | same | Sets `features.retro`, `features.metrics` and `features.audit`. |
+| `features.context` | `true` | same | Sets `features.style_hook`, `features.compact_nudge` and `features.budgets`. |
+| `features.recommend` | `true` | same | Also sets `features.skill_finder`. |
+| `pipeline.stages` | `["grill","skills","docs"]` | same | Optional task stages; each sets the old toggle (`grilling`, `task_skills`, `docs_step`). |
+| `features.obsidian`, `features.about_me`, `features.advisor` | `false` | `true` | Opt-in under `auto`: these move out to mods. |
+
+Commands added with it:
+
+| Command | What it does |
+|---|---|
+| `saw task reclassify --tier <t> --playbook <p>` | Fixes the tier or playbook of a task opened from the prompt, once per task. |
+| `saw task waive <review> --reason "<why>"` | **Owner only.** Skips one review (`code_review`, `security_review`, `scope_review`, `data_review`, `port_review`) on the open task. The record is signed with the review key (`.saw/review-waivers.jsonl`), so a hand-written line doesn't count, and the guard denies the command to the agent: run it yourself in your own terminal. The waiver and reason show in `saw task status` and `saw task report`. To change reviews for every task instead, set `verify.max_review_rounds` or `verify.require_review_evidence` in `~/.saw/config.toml` or `workflow.local.toml`. |
+| `saw task start ... --port-from <repo>` | Names the source repo the work ports from; adds `port-reviewer` to the reviewers. |
+| `saw doctor` (plugin version) | Warns when the installed plugin snapshot differs from its marketplace source or from this `saw`, with the fix: `claude plugin marketplace update sams-agentic-workflow`, then `claude plugin update`, then restart. Session start says the same once. |
+| `saw doctor --fix [--untrack]` | `--fix` repairs `.gitignore`; with `--untrack` (ask the user first) it also runs `git rm -r --cached .saw`. |
+| `saw migrate [--dry-run] [--global]` | Rewrites merged settings in `workflow.toml` and `workflow.local.toml` (`--global`: `~/.saw/config.toml` too): agreeing `retro`/`metrics`/`audit` become `features.insights`, `style_hook`/`compact_nudge`/`budgets` become `features.context`, `skill_finder` folds into `features.recommend`, and `grilling`/`task_skills`/`docs_step` become `pipeline.stages`. Groups that disagree are kept and named. Deprecated settings (`features.implementer`, `review_session.enabled`, `verify.require_review_evidence = "review_session"`) are named, not rewritten. Comments survive. |
+
+Reviewer agents (`agents/`): `code-reviewer`, `security-reviewer` (OWASP Top 10:2025, plus ASI01–05 when prompts, tools or agents change), `scope-reviewer`, `data-reviewer` and `port-reviewer`. Each is read-only (Read, Grep, Glob, Bash for tests; Edit and Write disallowed), runs the relevant tests, and ends with a JSON verdict `{verdict, findings:[{severity, confidence, file, line, evidence}]}`; findings under 80 confidence are dropped.
+
+Deprecated, removed in plan 03: `saw split` and `saw review-session` (both print a notice), `[review_session]`, and the implementer agent.
+
 Environment variables: `SAW_HOME` (moves `~/.saw`), `SAW_NO_PLUGIN` (skip plugin steps in bootstrap and doctor), `CLAUDE_CONFIG_DIR` (where bootstrap writes instead of `~/.claude`).
+
+### `[org]` keys (2.0.0-beta.2)
+
+The org kernel ([plan 01](plans/v2/01-org-kernel.md)). With `org.enabled = false` (the default) and `SAW_ROLE` unset, every code path is v1's.
+
+| Key | Default | What it does |
+|---|---|---|
+| `org.enabled` | `false` | Each new task is written as a work item: `task.process` (from `org.default_process`) and `task.role` (`solo`). |
+| `org.business` | `""` | The business this project belongs to (`^[a-z][a-z0-9-]{0,63}$`). Its `~/.saw/businesses/<id>/business.toml` is a layer between global and project, but only when that file's `projects` lists this project's path; otherwise it's ignored with a warning. `saw explain` shows the business row. |
+| `org.default_team` | `""` | The team new work items go to, recorded as `task.team`. Empty: none. |
+| `org.default_process` | `"sdlc-v1"` | The process new work items follow. `sdlc-v1` (built in, `packages/org/templates/processes/`) is the v1 tier paths. |
+
+Identity: `SAW_ROLE=<id>` in the environment of the Claude Code process (read by the guard hook, not from the command) applies that role's grants. A role's `autonomy.*` levels and `paths.write` globs intersect with the settings layers and can only tighten them: a role granting `push: auto` under `autonomy.actions.push = "ask"` resolves to `ask`. Globs that leave the project are dropped, and `[safety]` deny rules and the settings-file edit guard still apply: a role can add a denial but never lift one. An unknown `SAW_ROLE`, or one with a role file that fails to parse in any scope, denies anything that changes files. A shell write under a role with a restricted `paths.write` asks. `paths.read` is parsed but not enforced yet. Role, team and process files over 64 KB, or with unknown or prototype keys, or whose `id` doesn't match the file name, are rejected; a process has at most 100 stages. Schemas: `packages/org/schema/role.schema.json`, `team.schema.json`, `process.schema.json`. The org is an opt-in module (ADR 0005): `saw org enable` turns it on; with it off, a set `SAW_ROLE` denies file changes.
+
+### `[bus]` and `[board]` keys (2.0.0-beta.3)
+
+The message bus and work board ([plan 02](plans/v2/02-bus-and-board.md), [ADR 0003](decisions/0003-saw-org-orphan-branch.md)). Everything lives in `.saw/org/` (gitignored): one JSON file per item under `board/`, one append-only JSONL file per thread under `threads/`. Schemas: `schema/item.schema.json`, `schema/message.schema.json`.
+
+| Key | Default | What it does |
+|---|---|---|
+| `bus.transport` | `"fs"` | `fs`: local only. `git`: `saw bus sync` exchanges `.saw/org/` with `origin` on `bus.branch`. `github`: a mirror on issues, refused unless `features.bus_github` is on. |
+| `bus.branch` | `"saw-org"` | The orphan branch the git transport commits to. Refused when it is `main`, `master`, the base branch or the checked-out branch, or when its tip (local or on `origin`) holds anything besides `board/`, `threads/` and `pruned.json`. |
+| `bus.retention_days` | `90` | Threads whose items are all `done` are pruned this many days after the item's last change. `0` keeps them forever. Threads with no item are never pruned. |
+| `board.lease_minutes` | `30` | How long a claim lasts. Past it, the item is `ready` again for anyone. |
+| `features.bus_github` | `false` | Allows `bus.transport = "github"`. |
+| `autonomy.actions.bus_post` | `"ask"` | Posting to the github mirror: `allow` posts on every sync, `ask` and `propose` only with `saw bus sync --post` (which saw guard asks you about), `never` holds it. |
+
+`saw bus sync` refuses `--set` of a `safety.`, `autonomy.`, `features.` or `bus.` key, and saw guard asks about one, as it does about a `SAW_ROLE=`/`CLAUDECODE=` prefix on `saw board|msg|bus|org`.
+
+### Dispatcher keys (2.0.0-beta.4)
+
+| Key | Default | What it does |
+|---|---|---|
+| `org.max_concurrent` | `3` | The most agent runs at once. |
+| `org.tick_seconds` | `60` | Seconds between passes in `saw org run`. |
+| `org.max_retries` | `2` | Crashed runs of one item before it is blocked and escalated. |
+| `sdlc.max_rework` | `3` | Times verify or review may send an item back to build (`saw board rework`) before it escalates to you. |
+| `org.budget_usd` | `0` | The business's daily spend cap across roles, in USD. `0`: none. Roles cap themselves with `budget.usd_per_day`, teams with `budget_usd` in `teams/<id>.toml`. |
+| `runners.default` | `"worktree"` | The runner for a role whose file names none: `worktree` (headless `claude -p` in `.saw/worktrees/<item>` on branch `saw-org/<item>`), `session` (headless in this checkout) or `subagent` (queued in `.saw/org/subagents.json` for the current session). |
+| `runners.<id>.enabled` | `true` | A disabled runner is never picked; its roles show `runner <id> unavailable`. |
+
+A role file may also set `runner` and `max_concurrent`. Every run gets `SAW_ROLE` and `SAW_ITEM`, so the role's guard rules (plan 01) apply. Spend is recorded per run in `.saw/org/ledger.jsonl`.
+
+Pushing the git transport uses the stricter of `safety.push` and `autonomy.actions.push` (both `never` by default: sync commits to the local `saw-org` branch and holds the push). Item states: `ready`, `claimed`, `blocked`, `waiting_human`, `done`, `cancelled`; the transition table is `TRANSITIONS` in `cli/src/org/board.ts`. A secret in a message body (the patterns of `saw sanitize`, plus JWTs and URLs with credentials) refuses the send. Who acts: `SAW_ROLE` when set (`--as` and `--from` can't name another role); inside Claude Code without `SAW_ROLE`, `solo` (`--as` and `--from` can name only `solo`); otherwise `--as`/`--from`, else `human`. Bus and board events (`bus.*`, `board.*` in `.saw/events.jsonl`) are counted in each task's metric line as `bus`.
 
 ## Optional extras
 
@@ -518,8 +649,8 @@ agent-browser install
 
 - **Redact.** Tool output is scanned for secrets, email addresses and IPv4 addresses. Each value is replaced with a placeholder such as `«SECRET_1»`, `«EMAIL_2»` or `«IP_3»`. The same value keeps the same placeholder for the whole session. Secrets covered: AWS, GitHub, Anthropic, OpenAI, Stripe and Slack keys and tokens, JWTs, private key blocks, passwords in connection strings, and random-looking `KEY=` / `token:` values. The placeholder map lives only in session state. The mod never logs it or writes it to disk.
 - **Restore.** Placeholders in a tool call's input are swapped back for the real values before the tool runs, so commands and edits still work.
-- **Guard.** A Write, Edit or MultiEdit that would hardcode a new secret is denied, and the model is told to use an environment variable and an `.env.example` placeholder instead. `.env` files are exempt. Every hit shows a toast and adds a note to the model's context.
-- **False positives.** Git SHAs, hex digests, UUIDs, version numbers, loopback addresses, paths and plain words are left alone. A `KEY=` value has to look random (mixed character classes and high entropy) before it counts.
+- **Guard.** A Write, Edit or MultiEdit that would hardcode a new secret is denied, and the model is told to use an environment variable and an `.env.example` placeholder instead. `.env` files are exempt. Every hit shows a toast. The note about placeholders is added to the model's context once per session, on the first result where something was hidden; results with nothing hidden get no note.
+- **False positives.** Git SHAs, hex digests, UUIDs, version numbers, loopback addresses, paths and plain words are left alone. A `KEY=` value has to be a random-looking literal (mixed character classes and high entropy) before it counts. Code is never a secret: calls (`randomBytes(32)`), generics and indexes (`Record<string, string>`), member chains (`config.apiKey`) and names made of words (`computeCacheKey`, `ANTHROPIC_API_KEY`) are left alone, in tool output and in the edit guard. A variable whose name contains "key" or "token" only matters when its value is such a literal.
 
 | Option | Default | Meaning |
 | --- | --- | --- |

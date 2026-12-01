@@ -1,0 +1,74 @@
+# The dev team's lifecycle (plan 04): discover -> design -> plan -> build -> verify ->
+# review -> document -> release. Each stage's tiers say which tiers walk through it;
+# owners.<tier> hands trivial and standard work to the three-role team (tech-lead,
+# implementer, code-reviewer). Change any gate to review:<role> or none within [autonomy].
+# Rework: verify and review can send work back to build (saw board rework), at most
+# sdlc.max_rework times before the item escalates.
+id = "sdlc"
+title = "Dev team lifecycle"
+start = "discover"
+
+[stages.discover]
+owner = "product-owner"
+produces = ["brief"]
+gate = "human"
+next = ["design"]
+tiers = ["complex", "critical"]
+
+[stages.design]
+owner = "architect"
+produces = ["adr"]
+gate = "human"
+next = ["risk", "plan"]
+tiers = ["complex", "critical"]
+
+# Critical work only: the threat model and rollback plan, signed by security-reviewer.
+[stages.risk]
+owner = "security-reviewer"
+produces = ["threat_model", "rollback_plan"]
+gate = "review:security-reviewer"
+next = ["plan"]
+tiers = ["critical"]
+
+[stages.plan]
+owner = "tech-lead"
+produces = ["plan"]
+gate = "none"
+next = ["build"]
+tiers = ["standard", "complex", "critical"]
+
+[stages.build]
+owner = "implementer"
+produces = ["diff", "tests"]
+gate = "check:test"
+next = ["verify"]
+tiers = ["trivial", "standard", "complex", "critical"]
+
+[stages.verify]
+owner = "qa-engineer"
+owners = { trivial = "code-reviewer", standard = "code-reviewer" }
+produces = ["test_report"]
+gate = "check:test"
+next = ["review", "build"]
+tiers = ["trivial", "standard", "complex", "critical"]
+
+[stages.review]
+owner = "code-reviewer"
+gate = "review:code-reviewer"
+next = ["document", "build"]
+tiers = ["standard", "complex", "critical"]
+
+[stages.document]
+owner = "tech-writer"
+owners = { standard = "tech-lead" }
+produces = ["docs"]
+gate = "check:docs"
+next = ["release"]
+tiers = ["standard", "complex", "critical"]
+
+[stages.release]
+owner = "release-manager"
+owners = { trivial = "tech-lead", standard = "tech-lead" }
+gate = "human"
+next = []
+tiers = ["trivial", "standard", "complex", "critical"]

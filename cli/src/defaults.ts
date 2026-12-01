@@ -25,6 +25,8 @@ export const DEFAULTS: Table = {
     obsidian: true,
     metrics: true,
     dashboard: true,
+    // The github bus transport (plan 02): a mirror of threads as issue comments. Off by default.
+    bus_github: false,
     retro: true,
     audit: true,
     // saw task start suggests them; saw guard denies
@@ -64,7 +66,15 @@ export const DEFAULTS: Table = {
     // saw task start names the skills that fit the task's playbook ([task_skills]),
     // to run where they help, and how to install the ones missing.
     task_skills: true,
+    // Merged groups (plan 00): a group key sets its members in the same layer, unless
+    // that layer sets a member itself. insights = retro + metrics + audit;
+    // context = style_hook + compact_nudge + budgets; recommend also covers skill_finder.
+    insights: true,
+    context: true,
   },
+  // The task pipeline's optional stages, in place of the grilling, task_skills and
+  // docs_step toggles: grill (question the plan), skills (name the playbook's skills), docs.
+  pipeline: { stages: ["grill", "skills", "docs"] },
   // features.task_skills: skills per playbook for standard-or-higher tasks;
   // "plan" applies to every complex or critical task.
   task_skills: {
@@ -97,6 +107,8 @@ export const DEFAULTS: Table = {
       self_improve: "propose",
       edit_global: "never",
       spawn_sessions: "ask",
+      // Posting bus records to the github mirror (saw bus sync --post).
+      bus_post: "ask",
     },
   },
   // features.branch_guard: the branch to branch off (global or project layer).
@@ -104,8 +116,49 @@ export const DEFAULTS: Table = {
   // sessions .mode to hard, relaxed sets them to soft, custom (the default) leaves each to its own key.
   // A guardrail: workflow.toml can raise it to strict, only your own layers can relax it.
   enforcement: "custom",
+  // How much saw does on its own (config.ts AUTOMATION_PRESET). auto: tasks open from
+  // the prompt, the six modes are hard, parallel sessions are allowed and trail is on
+  // when it is on PATH. assisted: the v1 defaults. manual: those, and no task opens itself.
+  // A key you set beats the preset; a committed workflow.toml can only tighten through it.
+  automation: "auto",
+  // The org kernel (plan 01): roles/, teams/ and processes/ files, the business layer
+  // (~/.saw/businesses/<business>/business.toml, for projects it lists) and identity in
+  // guard (SAW_ROLE). Off: saw task works as in v1. Identity applies whenever SAW_ROLE is
+  // set, since a role can only narrow what the layers allow.
+  // The dispatcher (plan 03): saw org tick runs at most max_concurrent agents at once, saw org
+  // run ticks every tick_seconds, and a run that crashes max_retries times escalates. budget_usd
+  // caps the business (0: no cap); roles and teams set their own budget_usd in their files.
+  org: { enabled: false, business: "", default_team: "", default_process: "sdlc-v1", max_concurrent: 3, tick_seconds: 60, max_retries: 2, budget_usd: 0 },
+  // The dev team's process (plan 04): verify and review send work back to build at most
+  // max_rework times; then the item waits on you.
+  sdlc: { max_rework: 3 },
+  // Where a role's agent runs (plan 03): worktree (headless claude in its own git worktree),
+  // session (headless claude in this checkout) or subagent (asked of the current session).
+  // A role file's runner wins over default; a runner that isn't enabled is never picked.
+  runners: { default: "worktree", worktree: { enabled: true }, session: { enabled: true }, subagent: { enabled: true } },
+  // The message bus (plan 02): fs keeps .saw/org/ local; git syncs it on the orphan branch
+  // (never main, ADR 0003); github mirrors it (features.bus_github). Threads of done items
+  // are pruned after retention_days; 0 keeps them forever.
+  bus: { transport: "fs", branch: "saw-org", retention_days: 90 },
+  // The work board: a claim is a lease that expires after lease_minutes.
+  board: { lease_minutes: 30 },
   // mode auto: a worktree for complex and critical tasks (features.worktrees), a branch otherwise.
-  branch: { base: "main", mode: "auto" },
+  // base "auto": detect the repo's default branch (branch.ts detectBase). types: the
+  // <type>/ prefixes a branch name may use; enforce_names: saw guard denies creating or
+  // pushing a branch whose name doesn't match (automation = auto turns it on).
+  branch: {
+    base: "main",
+    mode: "auto",
+    types: ["feat", "fix", "hotfix", "plan", "docs", "refactor", "test", "chore", "ci", "perf", "build", "revert", "release"],
+    enforce_names: false,
+    // D31: saw task start (and a task opened from the prompt) fetches, then fast-forwards
+    // the branch when the tree is clean. Never rebases or resets.
+    fast_forward: false,
+  },
+  // mode hard (D32): saw guard denies raw grep/rg/cat/sed -n/head/tail on source files
+  // until a trail call has run in the task, and every prompt shows the fix while
+  // trail isn't on PATH. soft: features.trail only shapes the task steps.
+  trail: { mode: "soft" },
   // routing.mode hard (opt-in; features.verify_hook): saw guard denies edits to files in a saw project
   // until a task is open (router skill, then `saw task start` or `saw task adhoc`). soft = nudges only.
   // The tier floor: a task is at least standard past trivial_max_files files or trivial_max_lines changed lines
@@ -116,7 +169,8 @@ export const DEFAULTS: Table = {
     mode: "soft",
     // With no task open, the UserPromptSubmit hook classifies the prompt by fixed rules (cli/src/auto-route.ts,
     // no model call). suggest: the router nudge proposes the saw task start line. open: it opens a provisional
-    // task the agent confirms with saw task retier or saw task start before verify lets a commit through. off: neither.
+    // task the agent confirms with saw task retier or saw task start before verify lets a commit through.
+    // start: it opens a full task (saw task reclassify fixes the tier or playbook, once). off: none of these.
     auto: "open",
     trivial_max_files: 3,
     trivial_max_lines: 60,
@@ -144,7 +198,22 @@ export const DEFAULTS: Table = {
       review: "mid",
       security_review: "strong",
       ui_verify: "mid",
+      // Per-tier pairing (agents.ts phaseSetting): implementer covers implement,
+      // reviewer covers review and security_review, second_opinion is an extra
+      // reviewer pass. "" falls back to the role above; automation = auto sets them.
+      implementer: { trivial: "", standard: "", complex: "", critical: "" },
+      reviewer: { trivial: "", standard: "", complex: "", critical: "" },
+      second_opinion: { trivial: "", standard: "", complex: "", critical: "" },
     },
+  },
+  // Cost caps (D21): USD per task by tier and per project per day, and the turn cap
+  // passed to headless runs (--max-budget-usd, --max-turns). A cap hit ends the unit
+  // as blocked with one question. 0 = no cap; automation = auto sets provisional caps
+  // until the pilot run (D29) fixes the defaults.
+  budgets: {
+    task: { trivial: 0, standard: 0, complex: 0, critical: 0 },
+    daily_usd: 0,
+    max_turns: 0,
   },
   // Commands for mechanical checks, run by `saw run <name>`. Checks with no
   // command (reviews, threat models) are recorded with `saw task record`.
@@ -160,9 +229,34 @@ export const DEFAULTS: Table = {
     // while the open task isn't Verified, or its tier is below the diff's floor (routing.trivial_max_*,
     // routing.critical_paths). soft = the Stop gate only. A guardrail: workflow.toml can raise it, only your own layers can lower it.
     mode: "soft",
+    // Claude Code's CLAUDE_CODE_STOP_HOOK_BLOCK_CAP, written by saw sync: how many Stop blocks in a
+    // row before Claude Code lets the agent stop anyway. 0 = leave Claude Code's default (8).
+    // The commit and push guard, not the Stop gate, is what holds unverified work (ADR 0002).
+    stop_block_cap: 0,
+    // Signed review rounds per reviewer per task before it stops holding the work (0 = no cap).
+    max_review_rounds: 0,
     // Required mechanical checks that may have no [checks] command without blocking
     // Verified. Any other required check with no command makes a task "Not verified".
     allow_unconfigured: [],
+    // The low-risk lane: a diff whose every path matches paths, and none matches exclude,
+    // routing.critical_paths or a sensitive path (auth, crypto, secrets, CI), owes run
+    // instead of its tier's checks (no test, no review). Docs-only by default (D39);
+    // markdown that changes agent behaviour (skills, agents, hooks, prompts, CLAUDE.md) is
+    // excluded. trivial_max_lines > 0 also lets a trivial-tier diff of at most that many
+    // lines, with no data path, through. A committed workflow.toml can only narrow it.
+    low_risk: {
+      paths: ["**/*.md", "**/*.mdx", "**/*.rst", "**/*.adoc", "docs/**/*.{txt,png,jpg,jpeg,gif,webp}"],
+      exclude: [
+        "**/skills/**", "**/agents/**", "**/.agents/**", "**/hooks/**", "**/prompts/**", "**/playbooks/**", "**/commands/**",
+        "**/rules/**", "**/roles/**", "**/.ai/**", "**/global/**", "**/templates/**", "**/mods/**", "**/.github/**", "**/.claude/**", "**/.cursor/**",
+        "**/CLAUDE*.md", "**/AGENTS*.md", "**/SKILL.md", "**/GEMINI*.md", "**/*.instructions.md", "**/.gitlab-ci*",
+        // Markdown saw reads at runtime: saw profile apply writes its TOML blocks into settings,
+        // and the SessionStart hook puts about-me into every session's context.
+        "docs/COMMANDS.md", "docs/about-me.md",
+      ],
+      run: [],
+      trivial_max_lines: 0,
+    },
     trivial: { run: ["test"] },
     standard: { run: ["format", "lint", "typecheck", "test", "code_review", "security_review", "advisor", "docs"] },
     complex: { extends: "standard", run: [] },
@@ -278,6 +372,7 @@ export const DEFAULTS: Table = {
 // Allowed values for enum keys; checked by `saw doctor` and `saw config set`.
 export const ENUMS: Record<string, string[]> = {
   enforcement: ["custom", "strict", "relaxed"],
+  automation: ["auto", "assisted", "manual"],
   "recommend.mode": ["auto", "manual"],
   "project.type": ["web", "api", "cli", "lib", "infra"],
   "autonomy.level": ["suggest", "propose", "act"],
@@ -285,10 +380,11 @@ export const ENUMS: Record<string, string[]> = {
   "routing.default_tier": ["auto", "trivial", "standard", "complex", "critical"],
   "tokens.mode": ["soft", "hard"],
   "routing.mode": ["soft", "hard"],
-  "routing.auto": ["off", "suggest", "open"],
+  "routing.auto": ["off", "suggest", "open", "start"],
+  "trail.mode": ["soft", "hard"],
   "verify.mode": ["soft", "hard"],
   "tdd.mode": ["soft", "hard"],
-  "verify.require_review_evidence": ["off", "agent", "review_session"],
+  "verify.require_review_evidence": ["off", "agent", "review_session", "signed"],
   "style.tone": ["normal", "structured", "detailed", "verbose"],
   "style.mode": ["soft", "hard"],
   "sessions.mode": ["soft", "hard"],
@@ -298,6 +394,8 @@ export const ENUMS: Record<string, string[]> = {
   "release.flow": ["main", "release-branch"],
   "safety.push": ["never", "ask", "allow"],
   "logging.level": ["debug", "info", "warn"],
+  "bus.transport": ["fs", "git", "github"],
+  "runners.default": ["worktree", "session", "subagent"],
   "context.autocompact": ["inherit", "on", "off"],
 };
 
@@ -317,6 +415,7 @@ export const DESCRIPTIONS: Record<string, string> = {
   "features.obsidian": "Allow notes and learnings to be written to your Obsidian vault.",
   "features.metrics": "Record one line of metrics per finished task in .saw/metrics.jsonl.",
   "features.dashboard": "Allow saw dashboard to build this page and the static report.",
+  "features.bus_github": "Allow the github bus transport: threads mirrored as issue comments (off by default).",
   "features.retro": "Allow saw retro to turn repeated check failures into proposals.",
   "features.audit": "Suggest whole-project auditors on critical, hardening and audit tasks.",
   "features.worktrees": "Allow separate git worktrees for big tasks. Off: saw guard denies git worktree add.",
@@ -332,6 +431,9 @@ export const DESCRIPTIONS: Record<string, string> = {
   "features.skill_finder": "When a task ends, suggest up to three catalog skills that fit it.",
   "features.advisor": "Use Claude Code's advisor model, and require an advisor check before a PR.",
   "features.task_skills": "Name the skills that fit the task's playbook when it starts.",
+  "features.insights": "Retro proposals, metrics and the audit log together (sets retro, metrics and audit).",
+  "features.context": "Context care together: the style check, the compact nudge and budgets (sets style_hook, compact_nudge and budgets).",
+  "pipeline.stages": "Optional task stages: grill (question the plan), skills (name the playbook's skills), docs (end with a docs step).",
   "task_skills.plan": "Skills for every complex or critical task.",
   "task_skills.foundation": "Skills for foundation tasks.",
   "task_skills.design": "Skills for design tasks.",
@@ -348,6 +450,23 @@ export const DESCRIPTIONS: Record<string, string> = {
   "pre_pr.skills": "Skills that must run before a PR. Each becomes a required check.",
   "pre_pr.tiers": "The tiers the pre-PR skills apply to.",
   "project.type": "What kind of project this is. Picks the default checks and playbooks.",
+  "org.enabled": "Open each task as a work item on a process (org.default_process) with a role.",
+  "org.business": "The business this project belongs to. Its business.toml applies only if it lists this project.",
+  "org.default_team": "The team new work items go to. Empty: none.",
+  "org.default_process": "The process new work items follow. sdlc-v1 is today's tier paths.",
+  "org.max_concurrent": "The most agents saw org tick keeps running at once.",
+  "sdlc.max_rework": "How many times verify or review may send an item back to build before it escalates to you.",
+  "org.tick_seconds": "Seconds between dispatch passes in saw org run.",
+  "org.max_retries": "Crashed runs of one item before it is blocked and escalated.",
+  "org.budget_usd": "The business's spend cap across all roles, in USD. 0: no cap.",
+  "runners.default": "The runner a role uses when its file names none: worktree, session or subagent.",
+  "runners.worktree.enabled": "Allow the worktree runner (headless claude in its own git worktree).",
+  "runners.session.enabled": "Allow the session runner (headless claude in this checkout).",
+  "runners.subagent.enabled": "Allow the subagent runner (a subagent of the current session).",
+  "bus.transport": "Where the message bus and board sync: fs (local only), git (the bus.branch orphan branch) or github (needs features.bus_github).",
+  "bus.branch": "The orphan branch the git transport syncs on. Never main or the base branch.",
+  "bus.retention_days": "Days a done item's threads are kept before saw bus prune removes them. 0 keeps them forever.",
+  "board.lease_minutes": "How long a claim on a board item lasts before it returns to ready.",
   "autonomy.level": "How much the agent does without asking: suggest, propose or act.",
   "autonomy.actions.commit": "Committing: never, ask, propose or allow.",
   "autonomy.actions.push": "Pushing: never, ask, propose or allow.",
@@ -356,13 +475,19 @@ export const DESCRIPTIONS: Record<string, string> = {
   "autonomy.actions.self_improve": "Changing the workflow's own rules or skills: never, ask, propose or allow.",
   "autonomy.actions.edit_global": "Editing your global Claude or saw settings: never, ask, propose or allow.",
   "autonomy.actions.spawn_sessions": "Starting other sessions: never, ask, propose or allow.",
+  "autonomy.actions.bus_post": "Posting bus records to the github mirror: never, ask, propose or allow.",
   enforcement: "One switch for the six mode keys. strict makes them all hard, relaxed all soft, custom leaves each as set.",
-  "branch.base": "The branch tasks branch off and never edit directly.",
+  automation: "How much saw does on its own. auto: tasks open themselves, checks are enforced, reviews and commits run without asking. assisted: v1 behaviour. manual: off.",
+  "branch.base": "The branch tasks branch off and never edit directly. auto detects the repo's default branch.",
+  "branch.types": "Prefixes a branch name may use, as in feat/my-change.",
+  "branch.enforce_names": "Deny creating or pushing a branch whose name doesn't follow <type>/<description>.",
+  "branch.fast_forward": "Fetch and fast-forward the branch when a task starts and the tree is clean. Never rebases.",
+  "trail.mode": "hard: deny raw grep and cat on source until trail has run in the task, and warn on every prompt while trail is missing.",
   "branch.mode": "Where a task works: a branch, a worktree, or auto (worktree for complex and critical).",
   "routing.default_tier": "The tier for a task when the agent is not told one. auto lets it classify.",
   "routing.always_grill": "Tiers that always get questions before planning.",
   "routing.mode": "hard: no edits to project files until a task is open. soft: a reminder only.",
-  "routing.auto": "With no task open: suggest a task line, open one for the agent to confirm, or do nothing.",
+  "routing.auto": "With no task open: suggest a task line, open one for the agent to confirm, start one outright, or do nothing.",
   "routing.trivial_max_files": "A task that changes more files than this is at least standard.",
   "routing.trivial_max_lines": "A task that changes more lines than this is at least standard.",
   "routing.critical_paths": "A change to a file matching one of these globs makes the task critical.",
@@ -385,9 +510,25 @@ export const DESCRIPTIONS: Record<string, string> = {
   "models.roles.review": "Tier for code review.",
   "models.roles.security_review": "Tier for security review.",
   "models.roles.ui_verify": "Tier for checking a UI in a browser.",
-  "verify.require_review_evidence": "What a review check needs besides the agent's word: nothing, a report from this task, or a review session.",
+  ...Object.fromEntries(
+    ["trivial", "standard", "complex", "critical"].flatMap((t) => [
+      [`models.roles.implementer.${t}`, `Model or tier that writes the code on ${t} tasks. Empty uses models.roles.implement.`],
+      [`models.roles.reviewer.${t}`, `Model or tier for the code and security reviewers on ${t} tasks. Empty uses models.roles.review.`],
+      [`models.roles.second_opinion.${t}`, `Model or tier for an extra reviewer pass on ${t} tasks. Empty: none.`],
+      [`budgets.task.${t}`, `Most a headless ${t} task may spend, in dollars. 0: no cap.`],
+    ]),
+  ),
+  "budgets.daily_usd": "Most headless runs in this project may spend in one day, in dollars. 0: no cap.",
+  "budgets.max_turns": "Most turns a headless run may take. 0: no cap.",
+  "verify.require_review_evidence": "What a review check needs besides the agent's word: nothing, a report from this task, a review session, or a verdict signed by a reviewer subagent.",
   "verify.mode": "hard: commit, push and PR are denied until the task is verified. soft: the stop gate only.",
+  "verify.max_review_rounds": "Signed verdicts a reviewer may give on one task without a pass before it stops holding the work: the agent may stop, and committing or pushing asks you, with the open findings. 0 = no cap.",
+  "verify.stop_block_cap": "Stop blocks in a row before Claude Code lets the agent stop anyway (saw sync writes CLAUDE_CODE_STOP_HOOK_BLOCK_CAP). 0 = Claude Code's default.",
   "verify.allow_unconfigured": "Required checks that may have no command without blocking verified.",
+  "verify.low_risk.paths": "Globs of low-risk files. A diff touching only these (and nothing excluded or sensitive) owes verify.low_risk.run instead of its tier's checks. [] turns the lane off.",
+  "verify.low_risk.exclude": "Globs never low risk, even when they match verify.low_risk.paths: files that change behaviour (skills, agents, hooks, prompts, CLAUDE.md, CI).",
+  "verify.low_risk.run": "Checks a low-risk diff still owes (for example a link check). [] = none.",
+  "verify.low_risk.trivial_max_lines": "A trivial-tier diff of at most this many changed lines, with no sensitive or data path, is low risk too. 0 = off.",
   "verify.trivial.run": "Checks a trivial task needs.",
   "verify.standard.run": "Checks a standard task needs.",
   "verify.complex.extends": "The tier whose checks a complex task starts from.",
@@ -451,7 +592,7 @@ export const DESCRIPTIONS: Record<string, string> = {
   "repo.merge.rebase": "Allow rebase merges.",
   "repo.merge.delete_branch_on_merge": "Delete the branch after its PR merges.",
   "repo.merge.auto_merge": "Allow auto-merge on PRs.",
-  "repo.protect.branch": "The branch to protect.",
+  "repo.protect.branch": "The branch to protect, and the one PRs target. auto follows branch.base.",
   "repo.protect.require_pr": "Changes to that branch need a pull request.",
   "repo.protect.required_approvals": "Approvals a PR needs before it can merge.",
   "repo.protect.required_checks": "CI checks that must pass before merging.",

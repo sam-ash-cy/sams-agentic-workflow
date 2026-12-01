@@ -5,7 +5,7 @@
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { baseBranch } from "./config";
+import { baseBranch, dailyBudget, taskBudget } from "./config";
 import type { Table } from "./defaults";
 
 export interface AutopilotSettings {
@@ -49,13 +49,9 @@ export interface RunRecord {
   note?: string;
 }
 
-// The headless run's result. Injected in tests; the real one spawns claude.
-export interface Session {
-  code: number;
-  cost_usd: number;
-  is_error: boolean;
-  text: string;
-}
+// The headless launch lives in headless.ts (shared with the org's runners, plan 03).
+import { claudeArgv, type Session } from "./headless";
+export { claudeArgv, disallowed, spawnClaude, type Session } from "./headless";
 
 export interface Deps {
   claude: (argv: string[], prompt: string) => Session;
@@ -68,6 +64,14 @@ export interface Deps {
 }
 
 export const settings = (config: Table): AutopilotSettings => config.autopilot as unknown as AutopilotSettings;
+
+// An item's branch: feat/<kebab slug> while branch.enforce_names is on, else v1's autopilot/<slug>.
+export function slugBranch(config: Table, slug: string): string {
+  if (!((config.branch ?? {}) as { enforce_names?: boolean }).enforce_names) return `autopilot/${slug}`;
+  const kebab = slug.toLowerCase().replace(/[^a-z0-9.]+/g, "-").replace(/^[-.]+|[-.]+$/g, "").replace(/([.-])[.-]+/g, "$1");
+  return `feat/${kebab || "item"}`;
+}
+export const itemBranch = (config: Table, item: QueueItem): string => slugBranch(config, item.slug);
 
 // `- [approved] slug: what to build`. Anything else in the file is prose.
 const ITEM = /^\s*[-*]\s+\[(\w+)\]\s+([\w.-]+):?\s*(.*)$/;
@@ -205,10 +209,10 @@ export function planQueue(items: QueueItem[], state: AutopilotState, config: Tab
         continue;
       }
       if (!(i.needs ?? []).every((n) => state.done[n] === "pr" || placed.has(n))) continue;
-      const stacks = (i.needs ?? []).filter((n) => placed.has(n) || !merged(deps, `autopilot/${n}`, base));
+      const stacks = (i.needs ?? []).filter((n) => placed.has(n) || !merged(deps, slugBranch(config, n), base));
       const top = [...stacks].sort((a, b) => (rank.get(a) ?? -1) - (rank.get(b) ?? -1)).at(-1);
-      const p: PlannedItem = { item: i, base: top ? `autopilot/${top}` : base };
-      if (top && stacks.length > 1) p.note = `stacked on ${p.base}, the most recent of ${stacks.map((s) => `autopilot/${s}`).join(", ")} (not merged into ${base} yet)`;
+      const p: PlannedItem = { item: i, base: top ? slugBranch(config, top) : base };
+      if (top && stacks.length > 1) p.note = `stacked on ${p.base}, the most recent of ${stacks.map((s) => slugBranch(config, s)).join(", ")} (not merged into ${base} yet)`;
       else if (top) p.note = `stacked on ${p.base} (not merged into ${base} yet)`;
       order.push(p);
       placed.add(i.slug);
@@ -303,12 +307,18 @@ export function itemBrief(config: Table, item: QueueItem, branch: string): strin
   ].join("\n");
 }
 
-// Mechanical backstop: merging, force pushes and pushes to the base branch never run.
-export const disallowed = (base: string): string[] => ["Bash(gh pr merge:*)", "Bash(git merge:*)", "Bash(git push --force:*)", "Bash(git push -f:*)", ...[base, "main", "master"].flatMap((b) => [`Bash(git push origin ${b}:*)`, `Bash(git push origin HEAD:${b}:*)`, `Bash(git push -u origin ${b}:*)`])];
+// The item's caps: autopilot.per_item_usd, lowered to budgets.task.<tier> (an item
+// with no tier counts as standard), and budgets.max_turns. 0 = no cap.
+export function itemCap(config: Table, item: QueueItem): { usd: number; turns: number } {
+  const b = taskBudget(config, item.tier ?? "standard");
+  const per = settings(config).per_item_usd;
+  return { usd: b.usd > 0 ? Math.min(per, b.usd) : per, turns: b.turns };
+}
 
-// The prompt goes on stdin: a multi-line argument breaks the claude.cmd shim npm installs on Windows.
-export function claudeArgv(sessionId: string, perItem: number, resume: boolean, base = "main"): string[] {
-  return ["claude", "-p", resume ? "--resume" : "--session-id", sessionId, "--max-budget-usd", String(perItem), "--output-format", "json", "--disallowedTools", [...new Set(disallowed(base))].join(",")];
+// Dollars autopilot runs spent today (local date), from .saw/metrics.jsonl.
+function spentToday(cwd: string, now = new Date()): number {
+  const day = now.toDateString();
+  return readRuns(cwd).filter((r) => new Date(r.at).toDateString() === day).reduce((sum, r) => sum + (Number(r.cost_usd) || 0), 0);
 }
 
 // The reasons the runner must not start (or go on). Empty: OK to run an item.
@@ -319,6 +329,11 @@ export function stopReasons(cwd: string, config: Table, state: AutopilotState, w
   if (existsSync(join(cwd, ".saw", "STOP"))) out.push(".saw/STOP exists (delete it to resume)");
   if (state.spent_usd >= s.max_total_usd) out.push(`spent $${state.spent_usd.toFixed(2)} of autopilot.max_total_usd $${s.max_total_usd}`);
   if (state.failures >= s.max_failures) out.push(`${state.failures} items failed in a row (autopilot.max_failures = ${s.max_failures})`);
+  const daily = dailyBudget(config);
+  if (daily > 0) {
+    const today = spentToday(cwd);
+    if (today >= daily) out.push(`spent $${today.toFixed(2)} today, at budgets.daily_usd $${daily}`);
+  }
   // Allowing pushes is how the runner opens PRs (opensPr); any other loosened [safety] key stops it.
   for (const w of weakened) if (!w.startsWith("safety.push ")) out.push(`weakened guardrail: ${w}`);
   return out;
@@ -389,7 +404,7 @@ export function autopilot(cwd: string, config: Table, weakened: string[], deps: 
         deps.log("stop: the working tree is not clean; commit or stash first");
         return 1;
       }
-      const branch = `autopilot/${item.slug}`;
+      const branch = itemBranch(config, item);
       const from = next!.base;
       if (next!.note) deps.log(`${item.slug}: ${next!.note}`);
       const sw = deps.git(["switch", "-c", branch, from]);
@@ -403,9 +418,10 @@ export function autopilot(cwd: string, config: Table, weakened: string[], deps: 
     }
 
     const cur = state.current!;
-    deps.log(`${resume ? "resuming" : "starting"} ${item.slug} on ${cur.branch} (session ${cur.session_id}, cap $${s.per_item_usd})`);
+    const cap = itemCap(config, item);
+    deps.log(`${resume ? "resuming" : "starting"} ${item.slug} on ${cur.branch} (session ${cur.session_id}, cap $${cap.usd})`);
     const prompt = resume ? "Continue where you stopped; the usage limit has reset." : itemBrief(config, item, cur.branch);
-    const r = deps.claude(claudeArgv(cur.session_id, s.per_item_usd, resume, baseBranch(config)), prompt);
+    const r = deps.claude(claudeArgv(cur.session_id, cap.usd, resume, baseBranch(config), cap.turns), prompt);
     state.spent_usd += r.cost_usd;
     const at = deps.now().toISOString();
 
@@ -441,25 +457,6 @@ export function autopilot(cwd: string, config: Table, weakened: string[], deps: 
   }
 }
 
-// The real claude: JSON output gives cost and error state; a crash or
-// non-JSON output (an old CLI) counts as an error with the raw text.
-export function spawnClaude(cwd: string): (argv: string[], prompt: string) => Session {
-  return (argv, prompt) => {
-    let p: ReturnType<typeof Bun.spawnSync>;
-    try {
-      p = Bun.spawnSync(argv, { cwd, stdin: Buffer.from(prompt), stdout: "pipe", stderr: "pipe" });
-    } catch (e) {
-      return { code: 1, cost_usd: 0, is_error: true, text: `could not start claude: ${(e as Error).message}` };
-    }
-    const out = p.stdout.toString();
-    try {
-      const j = JSON.parse(out) as { is_error?: boolean; result?: string; total_cost_usd?: number };
-      return { code: p.exitCode ?? 1, cost_usd: j.total_cost_usd ?? 0, is_error: j.is_error === true, text: j.result ?? "" };
-    } catch {
-      return { code: p.exitCode ?? 1, cost_usd: 0, is_error: true, text: out + p.stderr.toString() };
-    }
-  };
-}
 
 // `--install-schedule`: the command to register, printed and never run.
 export function scheduleCommand(cwd: string, platform = process.platform): string {

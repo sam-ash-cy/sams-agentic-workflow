@@ -112,3 +112,60 @@ test('an allowlist pattern with {m,n} is kept whole', { options: { allowlist: '^
   const r = stdoutOf(await $.tool.call({ tool: 'Bash', command: 'hosts' }))
   expect(r).toBe('hosts 10.0.4.5 and «IP_1»')
 })
+
+// A random literal built from parts, so this file holds no scanner-shaped value.
+const RAND = 'Xk9pQ2mZ' + '7vB4nR8tL1wE'
+const ctx = (r: unknown) => (r as { context?: readonly string[] }).context ?? []
+// Placeholders spelled with escapes, so an installed redactor doesn't restore them while this file is edited.
+const ph = (n: number) => '\u00abSECRET_' + n + '\u00bb'
+
+test('code expressions next to key-ish names are not secrets', async ($, on) => {
+  const text = [
+    'const key = relative(gitRoot(cwd) ?? cwd, resolve(cwd, editedPath))',
+    'const secret = randomBytes(32).toString("hex")',
+    '  byToken: Record<string, string>',
+    'const cacheKey = computeCacheKeyFor(input)',
+    'token = request.headers.authorization',
+    'const apiKey = config.providers.anthropicApiKey',
+    'export const REVIEW_KEY_NAME = "reviewSigningKeyFile"',
+    'const TOKEN_ENV = "ANTHROPIC_API_KEY"',
+  ].join('\n')
+  on('tool.call', out(text))
+  const r = await $.tool.call({ tool: 'Read', file_path: 'src/task.ts' })
+  expect(stdoutOf(r)).toBe(text)
+  expect(ctx(r)).toEqual([])
+})
+
+test('a Write of ordinary code with key-ish names is allowed', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  const content = [
+    'export const EVIDENCE_KEY = "verifyRequireReviewEvidence"',
+    'const cacheKey = makeCacheKey(path, version)',
+    'const key = randomBytes(32)',
+    'const signingKey: Record<string, string> = {}',
+  ].join('\n')
+  const r = await $.tool.call({ tool: 'Write', file_path: 'src/config.ts', content })
+  expect(r.deny).toBeUndefined()
+  const e = await $.tool.call({ tool: 'Edit', file_path: 'src/x.ts', old_string: 'a', new_string: 'const tokenKey = lookupToken(user.sessionId)' })
+  expect(e.deny).toBeUndefined()
+})
+
+test('random literal values are still caught, quoted or in env-file form', async ($, on) => {
+  const env = `API_KEY="${RAND}"\nDB_PASSWORD=${RAND}x\nauth_token: '${RAND}y'`
+  on('tool.call', (_, e) => ({ result: e.tool === 'Bash' ? { stdout: env, stderr: '', interrupted: false } : {} }))
+  const r = stdoutOf(await $.tool.call({ tool: 'Bash', command: 'cat settings' }))
+  expect(r).toBe(`API_KEY="${ph(1)}"\nDB_PASSWORD=${ph(2)}\nauth_token: '${ph(3)}'`)
+  const w = await $.tool.call({ tool: 'Write', file_path: 'src/client.ts', content: `const apiKey = "${RAND}"\n` })
+  expect(String(w.deny)).toContain('environment variable')
+})
+
+test('the placeholder note is shown once per session, and only when something was hidden', async ($, on) => {
+  on('tool.call', (_, e) => ({ result: { stdout: e.command === 'clean' ? 'nothing here' : `token ${GH}`, stderr: '', interrupted: false } }))
+  const clean = await $.tool.call({ tool: 'Bash', command: 'clean' })
+  expect(ctx(clean)).toEqual([])
+  const first = await $.tool.call({ tool: 'Bash', command: 'cat a' })
+  expect(ctx(first).join('\n')).toContain('placeholders')
+  const second = await $.tool.call({ tool: 'Bash', command: 'cat b' })
+  expect(stdoutOf(second)).toBe(`token ${ph(1)}`)
+  expect(ctx(second)).toEqual([])
+})

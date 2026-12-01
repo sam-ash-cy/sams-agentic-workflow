@@ -37,6 +37,9 @@ Defaults are what a fresh `saw init` gives you. "Key" is the setting that contro
 | | Living docs: flag blank docs and reference drift at task end; docs step on debug/integration/hardening | on | `features.living_docs` | |
 | | Review reports required for a review pass | off | `verify.require_review_evidence` | |
 | | Verification enforced (hard: no commit, push or PR while the open task isn't Verified or is below its tier floor, or, with no task open, while the tree has changes no Verified task covers; `saw task retier` raises the tier) | off (`verify.mode = "hard"` or `enforcement = "strict"`) | `features.verify_hook`, `verify.mode`, `routing.trivial_max_files`, `routing.trivial_max_lines`, `routing.critical_paths` | |
+| | Low-risk lane: a diff that touches only docs (`*.md` and doc files under `docs/`; not skills, agents, hooks, prompts, rules, CLAUDE/AGENTS files, CI, `docs/COMMANDS.md` or a sensitive or critical path), judged from the repository's top over everything no Verified task covers, owes `verify.low_risk.run` (none by default) instead of its tier's checks, so it commits with no test or review; `saw task status` says Verified and why. `trivial_max_lines` > 0 also covers a tiny trivial-tier diff with no data path. A committed `workflow.toml` can only narrow it | on (docs only) | `verify.low_risk.paths`, `verify.low_risk.exclude`, `verify.low_risk.run`, `verify.low_risk.trivial_max_lines` | |
+| | Owner waiver: `saw task waive <check> [<check>...] --reason "<why>"`, from your own terminal (not Claude Code), skips one or more checks on the open task (a review, or a mechanical one such as `test`); it counts toward Verified and shows in `saw task status` and the report | on | | |
+| | Cosmetic changes keep a signed review: a later change that only touches line endings (CRLF/LF) or a leading BOM in files the reviewer already saw doesn't make the verdict stale; added, removed or binary files, or any real edit, still do | on | | |
 | | Unconfigured checks: a required check with no `checks.<name>` command makes the task Not verified ("not configured"), unless listed in `verify.allow_unconfigured`; session start and `saw doctor` warn when no `checks.*` command is set | on | `checks.<name>`, `verify.allow_unconfigured` | |
 | | Stale tasks (a task another session left open denies edits until `saw resume` or `saw task end`) and unverified exits (`saw task end --reason`, shown at the next session start) | on | `routing.mode` | |
 | | Enforcement preset: `strict` sets the routing, verify, tdd, tokens, style and sessions modes hard, `relaxed` sets them soft, `custom` leaves each to its key (`saw config show --resolved` names the preset as the source) | custom | `enforcement` | |
@@ -85,6 +88,89 @@ Defaults are what a fresh `saw init` gives you. "Key" is the setting that contro
 | Automation | Autopilot chains: `needs:` dependencies stack on the previous item's branch; `auto_approve_tiers` runs trivial/standard `[proposed]` items | off (`[]`) | `autopilot.auto_approve_tiers` | autopilot |
 | | Planner: `saw plan "<goal>"` writes ADR drafts, a roadmap and validated `[proposed]` queue items | manual | `[plan]` | `claude` CLI |
 
+## Project lifecycle (plan 14 WP12)
+
+| Feature | Default | Command | Notes |
+|---|---|---|---|
+| Start a project: init if needed, the architecture interview (one question at a time, each with a recommendation), ADRs with a `stack:` block, a UI direction, a roadmap of ~1-hour features | manual | `saw start` | Ends at one owner approval |
+| Roadmap check and owner-only signed approval | manual | `saw roadmap check`, `saw roadmap approve` | A content change needs approving again |
+| Spec per feature: the done contract in `docs/features/<slug>.md` (acceptance criteria, files in scope, tests, docs, ADR needed?, risk flags) | on with `saw next` | `saw next`, `saw next --ticket <ref>` | Auth, payments and data risks raise the tier to critical |
+| Continue a project: the next approved item becomes a spec and a feature task; a Verified end marks it done | manual | `saw next` | Units and handoffs come with plan 14 WP3 |
+| Existing repos: `saw init` records the detected stack as an ADR and fills AGENTS.md's commands; the interview skips what was detected | on | `saw init`, `saw start` | |
+
+## Automation baseline (2.0.0-beta.1)
+
+`automation = "auto"` (the default) turns these on together; `assisted` keeps v1's soft defaults and `manual` turns the automation off. A committed `workflow.toml` can still only tighten guardrails. Details per key: [COMMANDS.md](COMMANDS.md#automation-baseline-keys-200-beta1).
+
+| Feature | `auto` | `assisted` | Key |
+|---|---|---|---|
+| Automation level: one key sets the presets below; keys set in the same layer win | auto | assisted | `automation` |
+| A code prompt opens a full task (rules classifier, no model call); questions, chat and plan mode are skipped; `saw task reclassify` fixes it once | start | open | `routing.auto` |
+| Write-shaped shell commands (`>`, `tee`, `sed -i`, `mv`, `rm`, `git apply`) need an open task | on | on | `routing.mode` |
+| Every enforcement mode hard (routing, verify, tdd, tokens, style, sessions) | hard | soft | `*.mode` |
+| Branch names follow `<type>/<description>` (Conventional Branch: lowercase, digits, hyphens, dots); guard denies `switch -c`, `checkout -b`, `branch`, `worktree add -b` and pushes to other names | on | off | `branch.enforce_names`, `branch.types` |
+| Base branch detected (`gh`, `origin/HEAD`, `main`, `master`), cached a day | auto | main | `branch.base`, `repo.protect.branch` |
+| Fetch and fast-forward the branch at task start (never rebases) | on | off | `branch.fast_forward` |
+| Signed reviews: only a reviewer subagent's verdict, signed at SubagentStop, passes a review check; `saw task record code_review` from the main session doesn't count | signed | off | `verify.require_review_evidence` |
+| Reviewers picked from the diff: code + security (≤10 lines), + scope (≤100), the full set above that or on auth, crypto, secrets and CI paths; `data-reviewer` on migrations, data access and auth; `port-reviewer` when the task has `--port-from` | on | n/a | `agents/*-reviewer.md` |
+| Read-only reviewers: write-shaped Bash from a reviewer agent is denied, and a reviewer that edited files isn't signed | on | on | |
+| Stop block cap written to Claude Code's settings by `saw sync` | 3 | Claude Code's default | `verify.stop_block_cap` |
+| Commit and push to a convention-named feature branch without asking (never the base branch, never force); `gh pr create` asks; merge, deploy and publish stay denied | allow | v1 levels | `autonomy.actions.commit`, `autonomy.actions.push`, `safety.push` |
+| `saw sync` writes the matching Claude Code allow, ask and deny rules (tracked in `.saw/permission-rules.json`) and the global CLAUDE.md branch-types line | on | on | |
+| Trail first: raw grep, cat and `sed -n` on source are denied until a trail call has run in the task; a warning on every prompt while trail is missing | hard (`features.trail` when `trail` is on PATH) | soft | `trail.mode`, `features.trail` |
+| Model pairing by tier (D28): implementer, reviewer, second opinion on critical | on | v1 roles | `models.roles.implementer.<tier>`, `models.roles.reviewer.<tier>`, `models.roles.second_opinion.critical` |
+| Cost caps for headless runs (0 = none) | 1 / 5 / 15 / 30 USD per task, 50 USD a day, 200 turns | 0 | `budgets.task.<tier>`, `budgets.daily_usd`, `budgets.max_turns` |
+| `.gitignore` hygiene on `init`, `doctor --fix` and `task start` (`.saw/`, `workflow.local.toml`, `.claude/settings.local.json`, `graft/`, `.trail/cache/`); `doctor --fix --untrack` untracks a committed `.saw/` | on | on | |
+| Compaction keeps the task: PreCompact prints the task, its step and the open review findings; SessionStart after a compact puts them back; the context nudge asks for `/compact`, not a handoff | on | handoff nudge | `features.compact_nudge` |
+| Merged feature groups: `insights` (retro, metrics, audit), `context` (style_hook, compact_nudge, budgets), `recommend` (also skill_finder) | on | on | `features.insights`, `features.context`, `features.recommend` |
+| Pipeline stages in place of the grilling, task_skills and docs_step toggles | grill, skills, docs | same | `pipeline.stages` |
+| Opt-in mod features (moving out to mods) | off | on | `features.obsidian`, `features.about_me`, `features.advisor` (`brag`, `unslop` already off) |
+| Deprecated, removed in plan 03: `saw split`, `[review_session]` / `saw review-session`, the implementer agent; `saw migrate` names them and session start says so once | warns | warns | `features.implementer`, `review_session.enabled` |
+
+## Org kernel (2.0.0-beta.2)
+
+Roles, teams and processes as files, a business layer, and identity in the guard. A separate opt-in module (ADR 0005): source in `packages/org/`, plugin `saw-org`, released with saw. Off by default: `saw org enable` turns it on, `saw org disable` off. With it off, core loads no org code and the org commands say so. Details: [COMMANDS.md](COMMANDS.md#org-keys-200-beta2).
+
+| Feature | Default | Key | Needs |
+|---|---|---|---|
+| Role files `roles/<id>.md` (YAML frontmatter, so also a Claude Code agent file) from project, business, `~/.saw/roles/` and built-in scopes; `saw role list\|show\|new` | on (read when used) | | |
+| Team files `teams/<id>.toml` and process files `processes/<id>.toml`; `saw team list\|show`, `saw process show` | on (read when used) | | |
+| `saw org lint`: schema check of every file, plus unreachable stages, unknown owners and ungated cycles in each process | manual | | |
+| Work items: each task records `task.process`, `task.role` and `task.team` | off | `org.enabled`, `org.default_process`, `org.default_team` | |
+| Business layer `~/.saw/businesses/<id>/business.toml`, between global and project, only for projects it lists | off (`""`) | `org.business` | |
+| Identity: `SAW_ROLE` applies a role's grants, which can only tighten the layers; an unknown role, or the org being off, denies file changes | off (unset) | `SAW_ROLE` env | `org.enabled` |
+| Built-in `solo` role and `sdlc-v1` process (`packages/org/templates/`) | on (with the org) | | |
+| Engineering pack (`packages/org/templates/packs/engineering/`): roles product-owner, architect, tech-lead, qa-engineer, tech-writer, release-manager; the plugin's `agents/*.md` load as built-in roles; teams `engineering` and `engineering-core` (three roles); process `sdlc` (discover, design, risk, plan, build, verify, review, document, release) with tier -> stage selection | on (with the org) | `org.default_process`, `org.default_team` | |
+| Rework: `saw board rework` sends verify or review back to build, logs a mistake line per loop, escalates on a repeated fingerprint or past the limit | on (used when called) | `sdlc.max_rework` | |
+| Disagreement escalation to the lowest common manager, then the human; `saw org standup` digest | on (used when called) | | |
+| `saw org enable \| disable [--scope ...]`: turn the org module on or off | off | `org.enabled` | |
+| `saw api task\|checks\|review\|guard\|handoff --json`: core state as JSON, the stable interface the org (or any tool) calls; `CORE_API_VERSION` 1 | manual | | |
+
+## Bus and board (2.0.0-beta.3)
+
+Messages and work items that last without an agent running. Details: [COMMANDS.md](COMMANDS.md#bus-and-board-keys-200-beta3).
+
+| Feature | Default | Key | Needs |
+|---|---|---|---|
+| Work board: items under `.saw/org/board/`, compare-and-swap on `rev`, claims as leases; `saw board add\|list\|show\|claim\|release\|move` | on (used when called) | `board.lease_minutes` | |
+| Gates on `saw board move`: the stage's gate evidence and the next stage's artifacts, the missing one named | on | | a process file |
+| Message bus: threads under `.saw/org/threads/`, inboxes by role, team and topic; `saw msg send\|inbox\|ack\|thread` | on (used when called) | | |
+| Send checks: secret patterns, trust no higher than the origin, handoff artifacts; escalations up `reports_to` to `human`; architectural decisions as ADR drafts | on | | |
+| Git transport on the orphan `saw-org` branch, never main (nor a branch holding anything but the bus); push through autonomy; pulled items and messages checked, remote human evidence dropped | off (`fs`) | `bus.transport`, `bus.branch` | git remote |
+| GitHub mirror: one issue per thread, redacted bodies, replies read back as external | off | `features.bus_github`, `autonomy.actions.bus_post` | `gh` |
+| Retention: threads of done items pruned, with a tombstone every transport carries so peers settle the same way | 90 days | `bus.retention_days` | |
+
+## Dispatcher and runners (2.0.0-beta.4)
+
+Work on the board gets picked up by the right role, locally. Code in `packages/org/` (the org module layout of ADR 0005); core runs its CLI as a separate process. Details: [COMMANDS.md](COMMANDS.md#dispatcher-keys-200-beta4).
+
+| Feature | Default | Key | Needs |
+|---|---|---|---|
+| `saw org tick\|run\|stop\|status`: claim ready items for their stage owner, start the role's runner with an assignment, collect results | on (used when called) | `org.max_concurrent`, `org.tick_seconds` | roles and a process |
+| Budgets per role, team and business, hard stop at the cap | no caps | `budget.usd_per_day` (role), `budget_usd` (team), `org.budget_usd` | |
+| Crash handling: release, retry, then block and escalate | 2 retries | `org.max_retries` | |
+| Runners: `worktree`, `session` (headless `claude -p`), `subagent` (queued for the session) | worktree | `runners.default`, `runners.<id>.enabled`, role `runner` | `claude` CLI for headless |
+
 ## Mods
 
 Add-ons, each its own plugin in this marketplace: `claude plugin install <name>@sams-agentic-workflow`. The bootstrap and `/workflow-setup` install `dashboard-pane` for everyone, and `saw doctor` reports it missing as a problem. The rest are optional.
@@ -95,7 +181,7 @@ Add-ons, each its own plugin in this marketplace: `claude plugin install <name>@
 | `workflow-pane` | a pane beside the chat: current tier, playbook, verification label and which checks passed or are missing; "no task open" in a saw project with none |
 | `dashboard-pane` | **installed by default.** The settings dashboard in a pane beside the chat (`/dashboard-pane`): switch settings and mods and manage projects; starts its own local server and stops it when the pane closes |
 | `render` | themed rendering of replies: tables, headings, code, mermaid, charts (based on prismantis, MIT) |
-| `secrets-redactor` | hides secrets, emails and IPs in tool output behind placeholders; blocks hardcoded secrets in edits |
+| `secrets-redactor` | hides secrets, emails and IPs in tool output behind placeholders; blocks hardcoded secrets in edits. Only random-looking literals count as secrets, never code (calls, names, member chains); the placeholder note is shown once per session |
 | `context-guard` | warns as context fills; past a limit, holds new prompts until you hand off |
 | `context-saver` | trims long command output (full copy kept), skips repeat reads, steers compaction |
 | `guardrail-hook` | blocks commits on auto-generated branch names and commit messages with AI attribution |
