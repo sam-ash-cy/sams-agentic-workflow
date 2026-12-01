@@ -1,5 +1,11 @@
 ---
+id: researcher
 name: researcher
+team: engineering
+reports_to: tech-lead
+runner: subagent
+produces: [summary]
+consumes: []
 description: Read-only research for complex and critical tasks. Finds current docs, prior art and facts in the repo, then returns a short cited summary. Use instead of exploring in the main session.
 role: research
 model: haiku

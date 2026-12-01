@@ -1,5 +1,11 @@
 ---
+id: arch-reviewer
 name: arch-reviewer
+team: engineering
+reports_to: architect
+runner: subagent
+produces: [design_review]
+consumes: [adr]
 description: Independent review of a proposed design (options, trade-offs, ADR draft) before the owner approves it. Use on complex and critical tasks.
 role: architect
 model: opus

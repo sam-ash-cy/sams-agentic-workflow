@@ -9,7 +9,7 @@ import { closeSync, existsSync, fstatSync, linkSync, mkdirSync, openSync, readdi
 import { isAbsolute, join, relative, resolve } from "node:path";
 import type { Table } from "../../../cli/src/core-api";
 import { logEvent } from "../../../cli/src/core-api";
-import type { Process, Stage } from "./process";
+import { firstStage, nextStages, ownerFor, TIER_NAMES, type Process, type Stage } from "./process";
 import { loadProcesses } from "./scope";
 
 export const STATES = ["ready", "claimed", "blocked", "waiting_human", "done", "cancelled"] as const;
@@ -59,6 +59,9 @@ export interface Item {
   lease_until: string | null;
   created: string;
   updated: string;
+  // Plan 04: the tier that selects the item's stages, and how many times rework sent it back.
+  tier?: string;
+  rework?: number;
 }
 
 export type Result = { ok: true; item: Item } | { ok: false; reason: string };
@@ -251,6 +254,8 @@ export function validItem(v: unknown): v is Item {
   if (!Array.isArray(i.evidence) || !i.evidence.every(validEvidence)) return false;
   if (!i.budget || typeof i.budget.tokens !== "number" || typeof i.budget.usd !== "number") return false;
   if (i.state === "claimed" ? !text(i.claimed_by) || !time(i.lease_until) : i.claimed_by !== null || i.lease_until !== null) return false;
+  if (i.tier !== undefined && !TIER_NAMES.includes(i.tier)) return false;
+  if (i.rework !== undefined && (!Number.isInteger(i.rework) || i.rework < 0)) return false;
   return time(i.created) && time(i.updated);
 }
 
@@ -263,7 +268,7 @@ function parseItem(raw: string): Item | undefined {
   }
 }
 
-const leaseLive = (item: Item, now: Date): boolean => item.state === "claimed" && !!item.lease_until && Date.parse(item.lease_until) > now.getTime();
+export const leaseLive = (item: Item, now: Date): boolean => item.state === "claimed" && !!item.lease_until && Date.parse(item.lease_until) > now.getTime();
 const expired = (item: Item, now: Date): boolean => item.state === "claimed" && !leaseLive(item, now);
 const unclaim = (item: Item): Item => ({ ...item, claimed_by: null, lease_until: null });
 // The item as of now: an expired lease reads as ready. Computed, never written by a read.
@@ -316,6 +321,7 @@ export interface NewItem {
   stage?: string;
   priority?: number;
   accept?: string[];
+  tier?: string;
 }
 
 type Processes = ReturnType<typeof loadProcesses>;
@@ -335,7 +341,8 @@ export function addItem(cwd: string, config: Table, input: NewItem, now = new Da
   const processId = input.process ?? (((config.org ?? {}) as Table).default_process as string | undefined) ?? "sdlc-v1";
   const p = processFor(cwd, config, processId);
   if (!p) throw new Error(`no process "${processId}" (saw process show <id>)`);
-  const stage = input.stage ?? p.start ?? Object.keys(p.stages)[0]!;
+  if (input.tier !== undefined && !TIER_NAMES.includes(input.tier)) throw new Error(`tier must be one of ${TIER_NAMES.join(", ")}`);
+  const stage = input.stage ?? firstStage(p, input.tier);
   if (!p.stages[stage]) throw new Error(`process ${processId} has no stage "${stage}"`);
   const at = now.toISOString();
   const item: Item = {
@@ -346,7 +353,7 @@ export function addItem(cwd: string, config: Table, input: NewItem, now = new Da
     title,
     process: processId,
     stage,
-    owner: p.stages[stage]!.owner,
+    owner: ownerFor(p.stages[stage]!, input.tier),
     priority: input.priority ?? 2,
     state: "ready",
     accept: input.accept ?? [],
@@ -357,6 +364,7 @@ export function addItem(cwd: string, config: Table, input: NewItem, now = new Da
     lease_until: null,
     created: at,
     updated: at,
+    ...(input.tier ? { tier: input.tier } : {}),
   };
   if (!validItem(item)) throw new Error("that item would be invalid: a title, stage or criterion is too long or holds a newline");
   mkdirSync(boardDir(cwd), { recursive: true });
@@ -487,7 +495,8 @@ export function moveItem(cwd: string, config: Table, id: string, target: MoveTar
       if (!action || !transition(item.state, action)) return `${id} can't go from ${item.state} to ${target.state}`;
       if (target.state === "done") {
         if (!p || !stage) return `${id}: process ${item.process} or stage ${item.stage} not found`;
-        if (stage.next?.length) return `${id} is at stage ${item.stage}, not the last stage: move it to ${stage.next.join(" or ")} first`;
+        const ahead = nextStages(p, item.stage, item.tier);
+        if (ahead.length) return `${id} is at stage ${item.stage}, not the last stage: move it to ${ahead.join(" or ")} first`;
         const gate = gateProblem(item, item.stage, stage);
         if (gate) {
           gateRefused = true;
@@ -501,14 +510,16 @@ export function moveItem(cwd: string, config: Table, id: string, target: MoveTar
     if (!to) return "move needs a stage or --state";
     if (!p || !stage) return `${id}: process ${item.process} or stage ${item.stage} not found`;
     if (item.state !== "ready" && item.state !== "claimed") return `${id} is ${item.state}: only a ready or claimed item changes stage`;
-    if (!(stage.next ?? []).includes(to)) return `stage ${item.stage} can only move to ${(stage.next ?? []).join(" or ") || "done (saw board move --state done)"}`;
+    // Stages outside the item's tier are skipped over (plan 04).
+    const allowed = nextStages(p, item.stage, item.tier);
+    if (!allowed.includes(to)) return `stage ${item.stage} can only move to ${allowed.join(" or ") || "done (saw board move --state done)"}`;
     const toStage = p.stages[to]!;
     const problem = gateProblem(item, item.stage, stage) ?? requiresProblem(cwd, item, to, toStage);
     if (problem) {
       gateRefused = true;
       return problem;
     }
-    return { ...unclaim(item), stage: to, owner: toStage.owner, state: "ready" };
+    return { ...unclaim(item), stage: to, owner: ownerFor(toStage, item.tier), state: "ready" };
   });
   if (r.ok) logEvent(cwd, config, "info", "board.move", `${id} -> ${target.stage ?? target.state}`, { item: id, stage: r.item.stage, state: r.item.state, by: who });
   else if (gateRefused) logEvent(cwd, config, "warn", "board.gate", r.reason, { item: id });

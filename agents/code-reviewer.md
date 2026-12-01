@@ -1,5 +1,11 @@
 ---
+id: code-reviewer
 name: code-reviewer
+team: engineering
+reports_to: tech-lead
+runner: subagent
+produces: [findings]
+consumes: [diff]
 description: Independent code review of the current task's diff for correctness and maintainability. Run before reporting a standard-or-higher task; its signed verdict records code_review.
 role: review
 model: sonnet
