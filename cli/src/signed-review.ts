@@ -166,6 +166,11 @@ export function signReview(
     logEvent(cwd, config, "warn", "review.unsigned", `${agent} ended without a JSON verdict, so ${check} isn't signed`, { agent });
     return undefined;
   }
+  // verify.max_review_rounds: past the cap a verdict no longer counts; the owner decides.
+  if (capReached(cwd, config, task, check)) {
+    logEvent(cwd, config, "warn", "review.capped", `${agent} ran past the ${check} review cap, so its verdict isn't recorded: the owner reopens or waives`, { agent, check });
+    return undefined;
+  }
   const record: Omit<SignedReview, "sig"> = {
     at: new Date().toISOString(),
     task: task.started,
@@ -214,7 +219,7 @@ export function signedReviews(cwd: string, task: Task): SignedReview[] {
 // The guard's check is a speed bump with a clear message (quotes stripped, a saw or
 // main.ts call only, so a commit message naming it is fine); waiveReview's own
 // terminal check is what holds, however the agent reaches it.
-const WAIVE_CALL = /(?:^|[;&|\n(])\s*(?:\S+\s+)?\S*(?:\bsaw|main\.ts)\S*\s+task\s+waive\b/;
+const WAIVE_CALL = /(?:^|[;&|\n(])\s*(?:\S+\s+)?\S*(?:\bsaw|main\.ts)\S*\s+task\s+(?:waive|reopen)\b/;
 export const isWaiveCommand = (command: string): boolean => WAIVE_CALL.test(command.replace(/["'`]/g, ""));
 
 // Owner only: refuse inside Claude Code (its shells carry CLAUDECODE) or with no terminal
@@ -299,6 +304,73 @@ export function waivedReviews(cwd: string, task: Task): Map<string, string> {
 
 // verify.max_review_rounds (0 = no cap).
 export const maxReviewRounds = (config: Table): number => Number(((config.verify ?? {}) as { max_review_rounds?: number }).max_review_rounds ?? 0);
+
+// saw task reopen: the owner grants a capped check more rounds on one task. Signed like a
+// waiver; owner only (ownerTerminal), and the guard denies the command to the agent.
+const roundsFile = (cwd: string): string => join(cwd, ".saw", "review-rounds.jsonl");
+const roundsPayload = (g: { at: string; task: string; check: string; n: number }): string => JSON.stringify(["rounds", g.at, g.task, g.check, g.n]);
+
+export function grantRounds(cwd: string, task: Task, check: string | string[], n: number, ctx = { tty: !!process.stdin.isTTY, env: process.env as Record<string, string | undefined> }): void {
+  const checks = Array.isArray(check) ? check : [check];
+  if (ownerTerminal(ctx)) throw new Error(`only you can reopen a capped review: run \`saw task reopen ${checks.join(" ")}\` in your own terminal, outside Claude Code`);
+  if (!checks.length) throw new Error("name at least one check to reopen");
+  // All checked before any is written, like waiveReviews.
+  for (const c of checks) if (!CHECK_NAME.test(c)) throw new Error(`"${c}" is not a check name (e.g. ${REVIEW_CHECKS[0]})`);
+  if (!Number.isInteger(n) || n < 1 || n > 20) throw new Error("--rounds must be a whole number from 1 to 20");
+  mkdirSync(join(cwd, ".saw"), { recursive: true });
+  for (const c of checks) {
+    const record = { at: new Date().toISOString(), task: task.started, check: c, n };
+    appendFileSync(roundsFile(cwd), JSON.stringify({ ...record, sig: keyedDigest(roundsPayload(record), true)! }) + "\n");
+  }
+}
+
+// Rounds the owner granted on top of the cap for this check on this task (signature checked).
+export function extraRounds(cwd: string, task: Task, check: string): number {
+  let text = "";
+  try {
+    text = readFileSync(roundsFile(cwd), "utf8");
+  } catch {
+    return 0;
+  }
+  let extra = 0;
+  // Each signed grant counts once: a copied line adds nothing.
+  const seen = new Set<string>();
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const g = JSON.parse(line) as { at: string; task: string; check: string; n: number; sig: string };
+      if (g.task !== task.started || g.check !== check || !Number.isInteger(g.n) || g.n < 1 || g.n > 20) continue;
+      if (seen.has(g.sig)) continue;
+      if (sameDigest(g.sig, keyedDigest(roundsPayload(g), false))) {
+        seen.add(g.sig);
+        extra += g.n;
+      }
+    } catch {
+      // A partial line: skip it.
+    }
+  }
+  return extra;
+}
+
+// The cap for this check on this task: verify.max_review_rounds plus the owner's reopens (0 = no cap).
+export function reviewCap(cwd: string, config: Table, task: Task, check: string): number {
+  const cap = maxReviewRounds(config);
+  return cap > 0 ? cap + extraRounds(cwd, task, check) : 0;
+}
+
+// The check has used its rounds without a pass, and the owner hasn't waived it.
+export function capReached(cwd: string, config: Table, task: Task, check: string): boolean {
+  const cap = reviewCap(cwd, config, task, check);
+  if (cap <= 0 || waivedReviews(cwd, task).has(check)) return false;
+  return signedVerdict(cwd, task, check) !== "pass" && reviewRounds(cwd, task, check).rounds >= cap;
+}
+
+// What the agent tells the owner at the cap: one question, two choices, and the owner's commands.
+export function capQuestion(checks: string[], worktree: string): string {
+  const list = checks.join(" ");
+  const cd = `cd "${worktree}"; bun cli/src/main.ts`;
+  return ` Stop here: launch no more reviewers for ${list} and don't commit. Ask the owner ONE question with two choices: "Run another round" (they run \`${cd} task reopen ${list}\` in their own PowerShell) or "Accept as verified, commit and push" (they run \`${cd} task waive ${list} --reason "<why>"\` in their own PowerShell, then you commit and push). Only the owner can reopen or waive.`;
+}
 
 // Signed rounds for a check on this task, and the latest one's open findings, one line each.
 export function reviewRounds(cwd: string, task: Task, check: string): { rounds: number; findings: string[] } {

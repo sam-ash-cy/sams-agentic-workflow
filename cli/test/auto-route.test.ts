@@ -61,6 +61,16 @@ test("suggest adds the proposed saw task start line to the router nudge, not for
   expect(currentTask(cwd)).toBeUndefined();
 });
 
+test("routing.mode hard makes opening a task before the first edit a must-do", () => {
+  const hard = project('[routing]\nmode = "hard"\nauto = "off"\n');
+  const h = text(routerNudge(hard.cwd, hard.config, "fix the crash"));
+  expect(h).toContain("routing is hard");
+  expect(h).toContain("MUST");
+  expect(h).toContain("BEFORE your first Edit or Write");
+  const soft = project('[routing]\nmode = "soft"\nauto = "off"\n');
+  expect(text(routerNudge(soft.cwd, soft.config, "fix the crash"))).not.toContain("MUST");
+});
+
 test("off leaves the nudge as it was", () => {
   const { cwd, config } = project('[routing]\nauto = "off"\n');
   expect(text(routerNudge(cwd, config, "fix the crash"))).not.toContain("Proposed");

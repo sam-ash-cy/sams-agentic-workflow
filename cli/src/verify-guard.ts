@@ -8,7 +8,7 @@
 // (stop_hook_active); this is the durable backstop.
 
 import type { Table } from "./defaults";
-import { reviewerAdvice, reviewRounds, signedMode } from "./signed-review";
+import { capQuestion, reviewerAdvice, reviewRounds, signedMode } from "./signed-review";
 import { atRepoTop, currentTask, isSawProject, lowRiskReason, lowRiskRun, onlyCapped, statusProblems, taskStatus, unverifiedChanges } from "./task";
 
 export const verifyMode = (config: Table): "soft" | "hard" => (((config.verify ?? {}) as { mode?: string }).mode === "hard" ? "hard" : "soft");
@@ -43,8 +43,7 @@ export function verifyBlock(config: Table, cwd: string): { decision: "deny" | "a
       return `${c} after ${r.rounds} review rounds${r.findings.length ? `: ${shown}` : " (latest review is for an older tree)"}`;
     });
     const reason = `verify: the review cap (verify.max_review_rounds) is reached without a pass. Open: ${lines.join(" | ")}`;
-    const tail = ". Approve to commit anyway, or deny and fix them";
-    return { decision: "ask", reason: (reason.length > 1400 ? reason.slice(0, 1400) + "…" : reason) + tail };
+    return { decision: "deny", reason: (reason.length > 1400 ? reason.slice(0, 1400) + "…" : reason) + "." + capQuestion(s.capped!, cwd) };
   }
   if (signedMode(config)) {
     return { decision: "deny", reason: `verify: the ${task.tier} task is ${s.label} (${statusProblems(s)}).${reviewerAdvice(s)} Run the other checks with \`saw run <check>\`, before committing, pushing or opening a PR` };

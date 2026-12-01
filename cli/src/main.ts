@@ -54,7 +54,7 @@ import { verifyMode } from "./verify-guard";
 import { withGitMemo, acceptanceLine, acceptanceProblem, addAcceptance, currentTask, endTask, gate, gitStatusHash, isSawProject, markUntaskedEdit, noteUnverifiedExit, noChecksWarning, pickTier, recordCheck, recordVerifiedTree, reclassifyTask, retierTask, reviewEvidence, statusProblems, setPhase, staleMessage, staleTask, startTask, storedTreeHash, storeTreeHash, takeUnverifiedExit, taskReport, writeStatusFile, taskStatus, taskSkills, taskSteps, type Status, editOpensProvisional, openProvisional, linkFeature } from "./task";
 import { routingMode } from "./routing-guard";
 import { subagentHook } from "./subagent";
-import { reviewerStarted, reviewerStopped, signedMode, signReview, stopReviewsFromPrompt, waiveReviews } from "./signed-review";
+import { grantRounds, reviewerStarted, reviewerStopped, signedMode, signReview, stopReviewsFromPrompt, waiveReviews } from "./signed-review";
 import { syncBranchTypes, syncPermissionRules, syncStopCap } from "./sync-rules";
 import { patchToml, readToml, stringifyToml } from "./toml";
 import { applyProfile, parseProfiles } from "./profiles";
@@ -112,6 +112,7 @@ ${API_USAGE}
   task retier <tier>                 change the open task's tier (keeps its checks; never below what the diff needs)
   task reclassify --tier <t> --playbook <p>   fix a task opened from the prompt (once per task)
   task waive <check>... --reason "<why>"    owner only: skip a check (code_review, test...) on this task; it counts toward Verified; the agent can't run it
+  task reopen <check>... [--rounds N]       owner only: give a review at its cap (verify.max_review_rounds) N more rounds (default 1); the agent can't run it
   task end [--tokens <n>] [--reason "<why>"]   close the task and append its metrics (.saw/metrics.jsonl); --reason is required unless it is Verified
   dashboard [--serve [--port <n>]]   write the static metrics page (and the Obsidian note if set); --serve: live page on 127.0.0.1
   adoption [--features] [--since <days>] [--json] is the workflow used? (--features: trigger count per feature and mod) tasks opened vs Stops, denials, unverified exits, tiers
@@ -158,7 +159,7 @@ interface Args {
   accepts: string[];
 }
 
-const VALUE_FLAGS = ["--ticket", "--title", "--branch", "--runs", "--repo", "--pr", "--tier", "--playbook", "--note", "--plugin-dir", "--reviewed-by", "--type", "--tokens", "--case", "--agents", "--tone", "--max-words", "--unit", "--unit-id", "--port", "--report", "--pre", "--base", "--reason", "--since", "--workspace", "--port-from"];
+const VALUE_FLAGS = ["--ticket", "--title", "--branch", "--runs", "--repo", "--pr", "--tier", "--playbook", "--note", "--plugin-dir", "--reviewed-by", "--type", "--tokens", "--case", "--agents", "--tone", "--max-words", "--unit", "--unit-id", "--port", "--report", "--pre", "--base", "--reason", "--since", "--workspace", "--port-from", "--rounds"];
 const PLUGIN_ROOT = join(import.meta.dir, "..", "..");
 
 function parseArgs(argv: string[]): Args {
@@ -1508,6 +1509,15 @@ function taskCommand(cwd: string, config: Table, args: Args): number {
       waiveReviews(cwd, task, checks, args.values.reason ?? "");
       for (const c of checks) logEvent(cwd, config, "warn", "review.waived", `owner waived ${c}: ${args.values.reason}`, { check: c });
       console.log(`waived ${checks.join(", ")} for this task: ${String(args.values.reason).trim()}`);
+      return 0;
+    }
+    // Owner only: grantRounds refuses inside Claude Code or without a terminal.
+    if (sub === "reopen" && name) {
+      const checks = args.positional.slice(2);
+      const n = args.values.rounds === undefined ? 1 : Number(args.values.rounds);
+      grantRounds(cwd, task, checks, n);
+      for (const c of checks) logEvent(cwd, config, "warn", "review.reopened", `owner granted ${c} ${n} more review round(s)`, { check: c });
+      console.log(`reopened ${checks.join(", ")}: ${n} more review round(s) for this task`);
       return 0;
     }
     if (sub === "record" && name && (status === "pass" || status === "fail")) {

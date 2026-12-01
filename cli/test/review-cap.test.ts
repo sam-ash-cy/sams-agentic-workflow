@@ -4,12 +4,12 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { committedRepo } from "./helpers";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { flatten, resolve } from "../src/config";
 import { guardHook } from "../src/guard";
-import { reviewerStarted, reviewerStopped, runningReviewers, signReview } from "../src/signed-review";
+import { grantRounds, reviewerStarted, reviewerStopped, reviewRounds, runningReviewers, signReview, waiveReviews } from "../src/signed-review";
 import { gate, startTask, taskStatus } from "../src/task";
 
 let saved: string | undefined;
@@ -57,7 +57,7 @@ test("under the cap a failing review still blocks and the commit is denied", () 
   expect(commit(config, cwd)?.permissionDecision).toBe("deny");
 });
 
-test("at the cap the gate lets the agent stop and the commit asks the owner with the open findings", () => {
+test("at the cap the gate lets the agent stop and the commit is denied until the owner decides", () => {
   const { cwd, config } = repo("max_review_rounds = 2\n");
   const task = startTask(cwd, "trivial", "feature");
   failRound(cwd, config, 1);
@@ -68,9 +68,60 @@ test("at the cap the gate lets the agent stop and the commit asks the owner with
   expect(s.label).toBe("Partially verified");
   expect(gate(cwd, config, {})).toBeUndefined();
   const c = commit(config, cwd)!;
-  expect(c.permissionDecision).toBe("ask");
+  expect(c.permissionDecision).toBe("deny");
   expect(c.permissionDecisionReason).toContain("still wrong 2");
   expect(c.permissionDecisionReason).toContain("2 review rounds");
+  expect(c.permissionDecisionReason).toContain("Run another round");
+  expect(c.permissionDecisionReason).toContain("Accept as verified, commit and push");
+  expect(c.permissionDecisionReason).toContain("task reopen code_review");
+  expect(c.permissionDecisionReason).toContain("task waive code_review");
+}, 30_000);
+
+const launch = (config: ReturnType<typeof resolve>["config"], cwd: string, agent: string) =>
+  guardHook(config, { tool_name: "Agent", tool_input: { subagent_type: agent, prompt: "review" } }, cwd)?.hookSpecificOutput as { permissionDecision?: string; permissionDecisionReason?: string } | undefined;
+
+test("at the cap the guard denies launching that reviewer again, and only that one", () => {
+  const { cwd, config } = repo("max_review_rounds = 1\n");
+  startTask(cwd, "trivial", "feature");
+  expect(launch(config, cwd, "sams-agentic-workflow:code-reviewer")?.permissionDecision).not.toBe("deny");
+  failRound(cwd, config, 1);
+  const d = launch(config, cwd, "sams-agentic-workflow:code-reviewer")!;
+  expect(d.permissionDecision).toBe("deny");
+  expect(d.permissionDecisionReason).toContain("Run another round");
+  expect(launch(config, cwd, "security-reviewer")?.permissionDecision).not.toBe("deny");
+}, 30_000);
+
+test("a verdict signed after the cap isn't recorded, and the owner's reopen grants one more round", () => {
+  const { cwd, config } = repo("max_review_rounds = 1\n");
+  const task = startTask(cwd, "trivial", "feature");
+  failRound(cwd, config, 1);
+  failRound(cwd, config, 2);
+  expect(reviewRounds(cwd, task, "code_review").rounds).toBe(1);
+  // Only the owner, in their own terminal, reopens.
+  expect(() => grantRounds(cwd, task, "code_review", 1, { tty: true, env: { CLAUDECODE: "1" } })).toThrow("only you");
+  expect(guardHook(config, { tool_name: "PowerShell", tool_input: { command: "bun cli/src/main.ts task reopen code_review" } }, cwd)?.hookSpecificOutput).toMatchObject({ permissionDecision: "deny" });
+  // An invalid name anywhere in the list grants nothing.
+  expect(() => grantRounds(cwd, task, ["code_review", "bad name"], 1, { tty: true, env: {} })).toThrow("not a check name");
+  expect(taskStatus(cwd, config, task).capped).toEqual(["code_review"]);
+  grantRounds(cwd, task, "code_review", 1, { tty: true, env: {} });
+  expect(taskStatus(cwd, config, task).capped ?? []).toEqual([]);
+  expect(launch(config, cwd, "code-reviewer")?.permissionDecision).not.toBe("deny");
+  failRound(cwd, config, 3);
+  expect(reviewRounds(cwd, task, "code_review").rounds).toBe(2);
+  expect(taskStatus(cwd, config, task).capped).toEqual(["code_review"]);
+  // A copied grant line counts once: the agent can't replay the owner's reopen.
+  const rounds = join(cwd, ".saw", "review-rounds.jsonl");
+  appendFileSync(rounds, readFileSync(rounds, "utf8"));
+  expect(taskStatus(cwd, config, task).capped).toEqual(["code_review"]);
+}, 60_000);
+
+test("the owner's waive accepts a capped review: commit is no longer denied for it", () => {
+  const { cwd, config } = repo("max_review_rounds = 1\n");
+  const task = startTask(cwd, "trivial", "feature");
+  failRound(cwd, config, 1);
+  waiveReviews(cwd, task, ["code_review"], "accepted at the cap", { tty: true, env: {} });
+  expect(taskStatus(cwd, config, task).capped ?? []).toEqual([]);
+  expect(commit(config, cwd)?.permissionDecision).not.toBe("deny");
 }, 30_000);
 
 test("at the cap, force-push and the base branch are still denied, and the ask is bounded", () => {
