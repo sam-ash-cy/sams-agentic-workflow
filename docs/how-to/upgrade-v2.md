@@ -1,12 +1,14 @@
 # Upgrade from 1.x to 2.0
 
-2.0 changes defaults, not just features. With `automation = "auto"` (the new default), a code prompt opens a task, every enforcement mode is hard, branch names must follow `<type>/<description>`, and only a reviewer subagent's signed verdict passes a review check. See [FEATURES.md](../FEATURES.md#automation-baseline-200-beta1) for the full list. To keep 1.x behaviour, set `automation = "assisted"` (step 5).
+2.0 changes defaults, not just features. With `automation = "auto"` (the new default), a code prompt opens a task, every enforcement mode is hard, branch names must follow `<type>/<description>`, and only a reviewer subagent's signed verdict passes a review check. See [FEATURES.md](../FEATURES.md#automation-v2-defaults) for the full list. To keep 1.x behaviour, set `automation = "assisted"` (step 5).
 
 Run each step with `--dry-run` first where it has one, and read the output before the real run.
 
 ## 1. Update the clone and the plugin
 
-**Installed with the old README `/plugin` commands (no clone)?** That route never cloned the repo or put `saw` on PATH, and its marketplace tracks GitHub's default branch (1.x). Switch to the clone first. The bootstrap then re-adds the marketplace from the clone and installs the plugin from it:
+**Installed with the old README `/plugin` commands (no clone)?** That route never cloned the repo or put `saw` on PATH, and its marketplace tracks GitHub's default branch (1.x). Switch to the clone first. The bootstrap then re-adds the marketplace from the clone and installs the plugin from it.
+
+macOS / Linux:
 
 ```bash
 git clone https://github.com/sam-ash-cy/sams-agentic-workflow.git ~/sams-agentic-workflow
@@ -16,21 +18,23 @@ sh ~/sams-agentic-workflow/bootstrap.sh --dry-run
 sh ~/sams-agentic-workflow/bootstrap.sh
 ```
 
-Windows: the clone and PATH commands are in [STARTUP.md](../STARTUP.md#1-clone-and-put-saw-on-your-path). Then go on to step 2.
+Windows (PowerShell); open a new terminal after the PATH line:
 
-**Already have a clone:**
-
-```bash
-cd ~/sams-agentic-workflow
-git pull
-claude plugin marketplace update sams-agentic-workflow
-claude plugin update sams-agentic-workflow@sams-agentic-workflow
-sh bootstrap.sh            # or .\bootstrap.ps1; refreshes saw-workflow.md, backing up the old one
+```powershell
+git clone https://github.com/sam-ash-cy/sams-agentic-workflow.git "$HOME\sams-agentic-workflow"
+[Environment]::SetEnvironmentVariable("Path", [Environment]::GetEnvironmentVariable("Path", "User") + ";$HOME\sams-agentic-workflow\bin", "User")
+claude plugin marketplace remove sams-agentic-workflow
+cd "$HOME\sams-agentic-workflow"; .\bootstrap.ps1 -DryRun
+.\bootstrap.ps1
 ```
+
+Then go on to step 2.
+
+**Already have a clone:** follow [INSTALL.md, Update, step 1](../INSTALL.md#1-update-the-clone-and-the-plugin), for Windows or macOS / Linux. It pulls, updates the marketplace and the plugin, and re-runs the bootstrap, which refreshes `saw-workflow.md` and backs up the old one.
 
 Restart Claude Code afterwards: the installed plugin is a snapshot and only reloads on restart. `saw doctor` warns while the snapshot differs from the clone.
 
-Check that `saw` is still on your PATH and runnable (`saw doctor --no-plugin`). If it says `permission denied`, your clone predates the fix for `bin/saw`'s exec bit: `git pull` again, or run `chmod +x ~/sams-agentic-workflow/bin/saw`.
+Check that `saw` is still on your PATH and runnable (`saw doctor --no-plugin`). If it says `permission denied` (macOS / Linux), your clone predates the fix for `bin/saw`'s exec bit: `git pull` again, or run `chmod +x ~/sams-agentic-workflow/bin/saw`.
 
 ## 2. Update the project templates
 

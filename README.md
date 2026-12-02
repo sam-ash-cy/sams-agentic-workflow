@@ -11,9 +11,9 @@
 
 **Make your coding agent prove it's done.** A Claude Code plugin that sizes every task by risk, won't let the agent say "done" until real checks pass, and blocks risky commands before they run.
 
-> **Early development.** A big overhaul (v2) is under way, so expect rough edges.
+> **v2 is strict by default.** Every rule blocks rather than warns. Coming from 1.x, or want the softer behaviour? See [Upgrade from 1.x](docs/how-to/upgrade-v2.md) and [Make it less strict](docs/STARTUP.md#make-it-less-strict).
 
-<p align="center"><img src="assets/demo.svg" alt="A task routed as standard, a force push blocked by the guard, then the gate holding 'done' until the test and code review pass" width="800"></p>
+<p align="center"><img src="assets/demo.svg" alt="saw 2.0: a prompt opens a task, the guard denies a badly named branch, signed reviewer verdicts are recorded, and the gate holds done until the checks pass, then reports Verified" width="800"></p>
 
 ## What it does
 
@@ -25,7 +25,11 @@
 
 ## Install
 
-You need [bun](https://bun.sh) 1.3+, git and [Claude Code](https://claude.com/claude-code).
+You need [bun](https://bun.sh) 1.3+, git, [Claude Code](https://claude.com/claude-code) and [Trail](#trail).
+
+```bash
+bun add -g @trailhq/trail-code
+```
 
 **Windows (PowerShell)**
 
@@ -47,28 +51,20 @@ sh ~/sams-agentic-workflow/bootstrap.sh
 
 Then, in Claude Code, run **`/workflow-setup`**. It checks everything and sets up your project.
 
-Step-by-step guide: [docs/INSTALL.md](docs/INSTALL.md).
+Step by step, with what each step does and how to check it worked: [INSTALL.md](docs/INSTALL.md). Then read [Get started](docs/STARTUP.md) to see what your first task looks like.
 
-## Update
-
-```bash
-cd ~/sams-agentic-workflow
-git pull
-claude plugin marketplace update sams-agentic-workflow
-sh bootstrap.sh                 # Windows: .\bootstrap.ps1
-saw init --upgrade              # in each project
-```
-
-Coming from 1.x: [docs/how-to/upgrade-v2.md](docs/how-to/upgrade-v2.md).
+**Updating:** [INSTALL.md, Update](docs/INSTALL.md#update). From 1.x: [Upgrade from 1.x to 2.0](docs/how-to/upgrade-v2.md).
 
 ## Features
 
 | | |
 |---|---|
+| **Automation** | `auto` (default): a prompt opens a task and every rule blocks. `assisted` or `manual` for less |
 | **Router** | Sorts every task from trivial to critical and gives it the right steps |
 | **Gate** | Holds "done" until the required checks pass |
 | **Guard** | Checks every command and edit against your safety rules |
-| **Reviews** | Code, security, architecture and UI review agents |
+| **Signed reviews** | Code, security, architecture and UI reviewer agents; a review check passes only on a signed verdict, at most 2 rounds |
+| **Branch names** | Commits and pushes need a `<type>/<description>` branch |
 | **Test-first** | Can make the agent write a failing test before the code |
 | **Token control** | Budgets per task, cost shown above the prompt, auto-compact |
 | **Dashboard pane** | `/dashboard-pane` shows and switches every setting beside the chat |
@@ -80,21 +76,31 @@ All features and their defaults: [docs/FEATURES.md](docs/FEATURES.md).
 
 ## Docs
 
+**Start here**
 - [INSTALL.md](docs/INSTALL.md): install and update, step by step
+- [Get started](docs/STARTUP.md): your first task, making it less strict, setup without `/workflow-setup`
+- [Glossary](docs/GLOSSARY.md): tier, gate, guard and the other words used here
+
+**How-to**
+- [Upgrade from 1.x to 2.0](docs/how-to/upgrade-v2.md)
+- [Pick a release channel](docs/how-to/release-channels.md)
+- [Uninstall](docs/how-to/uninstall.md)
+
+**Reference**
 - [FEATURES.md](docs/FEATURES.md): every feature, its default and how to change it
-- [COMMANDS.md](docs/COMMANDS.md): every command and setting
-- [STARTUP.md](docs/STARTUP.md): the full setup guide, release channels and uninstalling
+- [COMMANDS.md](docs/COMMANDS.md): every command, recipes and profiles
+- [CONFIG.md](docs/CONFIG.md): every setting and its default
 - [CHANGELOG.md](CHANGELOG.md)
 
-## Trail (recommended)
+## Trail
 
-[Trail](https://www.npmjs.com/package/@trailhq/trail-code) builds a map of your code, so the agent looks things up instead of reading whole files. That saves a lot of tokens on bigger repos.
+[Trail](https://www.npmjs.com/package/@trailhq/trail-code) is required. It builds a map of your code, so the agent looks things up instead of reading whole files.
 
-```bash
-bun add -g @trailhq/trail-code
-trail init --agents claude              # in each repo
-saw config set features.trail true --scope local
-```
+- `saw init` builds the index; `task start` and each commit rebuild it when it is stale.
+- At session start, saw asks once if Trail is missing, unindexed or stale. `saw doctor` checks it and `saw doctor --fix` repairs it.
+- Under `automation = "auto"`, `features.trail` is on whenever `trail` is on PATH, and the agent must use Trail before raw `grep` or `cat` on source.
+
+To set up a repo by hand: `trail init --agents claude`.
 
 ## Credits
 

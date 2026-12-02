@@ -137,7 +137,7 @@ ${API_USAGE}
   pre-compact                        PreCompact hook: print the task, its step and the open review findings the summary must keep
   session-start                      SessionStart hook: warn when the session's model isn't models.roles.plan
   format-hook                        PostToolUse hook: run checks.format after each edit
-  review-session brief|run [--dry-run]|record <file> --unit <kind> --unit-id <name>   independent read-only review of a unit ([review_session])
+  review-session brief|run [--dry-run]|record <file> --unit <kind> --unit-id <name>   (deprecated: signed reviewer subagents) independent read-only review of a unit ([review_session])
   autopilot [status] [--dry-run] [--once] [--install-schedule]   work through approved queue items, one headless session + branch each ([autopilot]; never merges)
   plan "<goal>" [--dry-run]          one headless planning session: ADR drafts, roadmap and [proposed] queue items, then validates the queue ([plan])
   style                              the effective reply style for this task (tone, word cap)

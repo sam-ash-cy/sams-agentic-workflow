@@ -9,7 +9,7 @@ Every feature below is a setting. Switch any of them on or off for all your proj
 | project | `workflow.toml` | yes | the team's settings for this repo |
 | local | `workflow.local.toml` | no (gitignored) | your settings for this repo |
 
-Later layers win, and a per-command `--set key=value` overrides all four for that call. Guardrails (`safety.*`, `autonomy.*` and a few others) only tighten from `workflow.toml`, so a cloned repo can't loosen them on your machine. `saw explain <key>` shows which layer set a value and why another was ignored. Rules for each key: [COMMANDS.md](COMMANDS.md#configuration-keys).
+Later layers win, and a per-command `--set key=value` overrides all four for that call. Guardrails (`safety.*`, `autonomy.*` and a few others) only tighten from `workflow.toml`, so a cloned repo can't loosen them on your machine. `saw explain <key>` shows which layer set a value and why another was ignored. Every key and its default: [CONFIG.md](CONFIG.md).
 
 ```bash
 saw config set features.tdd false --scope global      # every project
@@ -18,16 +18,47 @@ saw config set features.budgets false --scope local   # just you, this repo
 saw explain features.tdd
 ```
 
-Defaults are what a fresh `saw init` gives you. "Key" is the setting that controls it. Optional extras need the external dependency installed first.
+## Automation (v2 defaults)
+
+`automation = "auto"` (the default) turns these on together; `assisted` keeps v1's soft defaults and `manual` turns the automation off. A committed `workflow.toml` can still only tighten guardrails. Details per key: [CONFIG.md](CONFIG.md#automation-v2-defaults).
+
+| Feature | `auto` | `assisted` | Key |
+|---|---|---|---|
+| Automation level: one key sets the presets below; keys set in the same layer win | auto | assisted | `automation` |
+| A code prompt opens a full task (rules classifier, no model call); questions, chat and plan mode are skipped; `saw task reclassify` fixes it once | start | open | `routing.auto` |
+| Write-shaped shell commands (`>`, `tee`, `sed -i`, `mv`, `rm`, `git apply`) need an open task | on | on | `routing.mode` |
+| Every enforcement mode hard (routing, verify, tdd, tokens, style, sessions) | hard | soft | `*.mode` |
+| Branch names follow `<type>/<description>` (Conventional Branch: lowercase, digits, hyphens, dots); guard denies `switch -c`, `checkout -b`, `branch`, `worktree add -b` and pushes to other names (the default branch `main`/`master`/`branch.base` is exempt; committing on it is still blocked by `features.branch_guard`) | on | off | `branch.enforce_names`, `branch.types` |
+| Base branch detected (`gh`, `origin/HEAD`, `main`, `master`), cached a day | auto | main | `branch.base`, `repo.protect.branch` |
+| Fetch and fast-forward the branch at task start (never rebases) | on | off | `branch.fast_forward` |
+| Signed reviews: only a reviewer subagent's verdict, signed at SubagentStop, passes a review check; `saw task record code_review` from the main session doesn't count | signed | off | `verify.require_review_evidence` |
+| Reviewers picked from the diff: code + security (≤10 lines), + scope (≤100), the full set above that or on auth, crypto, secrets and CI paths; `data-reviewer` on migrations, data access and auth; `port-reviewer` when the task has `--port-from` | on | n/a | `agents/*-reviewer.md` |
+| Read-only reviewers: write-shaped Bash from a reviewer agent is denied, and a reviewer that edited files isn't signed | on | on | |
+| Stop block cap written to Claude Code's settings by `saw sync` | 3 | Claude Code's default | `verify.stop_block_cap` |
+| Commit and push to a convention-named feature branch without asking (never the base branch, never force); `gh pr create` asks; merge, deploy and publish stay denied | allow | v1 levels | `autonomy.actions.commit`, `autonomy.actions.push`, `safety.push` |
+| `saw sync` writes the matching Claude Code allow, ask and deny rules (tracked in `.saw/permission-rules.json`) and the global CLAUDE.md branch-types line | on | on | |
+| Trail first: raw grep, cat and `sed -n` on source are denied until a trail call has run in the task; a warning on every prompt while trail is missing | hard (`features.trail` when `trail` is on PATH) | soft | `trail.mode`, `features.trail` |
+| Model pairing by tier: implementer, reviewer, second opinion on critical | on | v1 roles | `models.roles.implementer.<tier>`, `models.roles.reviewer.<tier>`, `models.roles.second_opinion.critical` |
+| Cost caps for headless runs (0 = none) | 1 / 5 / 15 / 30 USD per task, 50 USD a day, 200 turns | 0 | `budgets.task.<tier>`, `budgets.daily_usd`, `budgets.max_turns` |
+| `.gitignore` hygiene on `init`, `doctor --fix` and `task start` (`.saw/`, `workflow.local.toml`, `.claude/settings.local.json`, `graft/`, `.trail/cache/`); `doctor --fix --untrack` untracks a committed `.saw/` | on | on | |
+| Compaction keeps the task: PreCompact prints the task, its step and the open review findings; SessionStart after a compact puts them back; the context nudge asks for `/compact`, not a handoff | on | handoff nudge | `features.compact_nudge` |
+| Merged feature groups: `insights` (retro, metrics, audit), `context` (style_hook, compact_nudge, budgets), `recommend` (also skill_finder) | on | on | `features.insights`, `features.context`, `features.recommend` |
+| Pipeline stages in place of the grilling, task_skills and docs_step toggles | grill, skills, docs | same | `pipeline.stages` |
+| Opt-in mod features (moving out to mods) | off | on | `features.obsidian`, `features.about_me`, `features.advisor` (`brag`, `unslop` already off) |
+| Deprecated, to be removed: `saw split`, `[review_session]` / `saw review-session`, the implementer agent; `saw migrate` names them and session start says so once | warns | warns | `features.implementer`, `review_session.enabled` |
+
+## All features
+
+The **Default** column below is each feature's own default, which is what `automation = "assisted"` gives you. v2 ships with `automation = "auto"`, which turns several of them harder in one go: see [Automation (v2 defaults)](#automation-v2-defaults) above. "Key" is the setting that controls it. Optional extras need the external dependency installed first.
 
 | Category | Feature | Default | Key | Needs |
 |---|---|---|---|---|
 | Routing | Tier + playbook per task, `saw task start` steps | on | `[routing]` | plugin |
-| | Routing enforced (hard: edits wait for an open task; shell writes still hit the Stop gate; session start says when a repo has no `workflow.toml`) | off (`routing.mode = "hard"` or `enforcement = "strict"`) | `features.verify_hook`, `routing.mode` | |
+| | Routing enforced (hard: edits wait for an open task; shell writes still hit the Stop gate; session start says when a repo has no `workflow.toml`) | hard under `auto`; soft under `assisted` | `features.verify_hook`, `routing.mode` | |
 | | Grilling (clarifying questions) on complex and critical | on | `features.grilling`, `routing.always_grill` | |
 | | Branch guard: tasks branch (or worktree) off `main`; no commits on it | on | `features.branch_guard`, `[branch]` | |
 | | Skills named per playbook at task start | on | `features.task_skills`, `[task_skills]` | the named plugins |
-| | Test-first step (default soft: the step only; hard: code edits wait for a failing `saw run test`) | on | `features.tdd`, `tdd.mode` | |
+| | Test-first step (soft: the step only; hard, the `auto` default: code edits wait for a failing `saw run test`) | on | `features.tdd`, `tdd.mode` | |
 | Verification | Mechanical checks, quiet output, full logs kept | on | `[checks]`, `[output]` | your commands |
 | | Required checks per tier (tiers can `extends`) | on | `[verify]` | |
 | | Gate: block "done" until checks pass | on | `features.verify_hook` | plugin |
@@ -35,8 +66,8 @@ Defaults are what a fresh `saw init` gives you. "Key" is the setting that contro
 | | Format after each edit | on (needs `checks.format`) | `features.format_hook` | |
 | | Docs step on feature and foundation tasks | on | `features.docs_step` | `engineering` plugin (installed by bootstrap) |
 | | Living docs: flag blank docs and reference drift at task end; docs step on debug/integration/hardening | on | `features.living_docs` | |
-| | Review reports required for a review pass | off | `verify.require_review_evidence` | |
-| | Verification enforced (hard: no commit, push or PR while the open task isn't Verified or is below its tier floor, or, with no task open, while the tree has changes no Verified task covers; `saw task retier` raises the tier) | off (`verify.mode = "hard"` or `enforcement = "strict"`) | `features.verify_hook`, `verify.mode`, `routing.trivial_max_files`, `routing.trivial_max_lines`, `routing.critical_paths` | |
+| | Review evidence required for a review pass | signed under `auto`; off under `assisted` | `verify.require_review_evidence` | |
+| | Verification enforced (hard: no commit, push or PR while the open task isn't Verified or is below its tier floor, or, with no task open, while the tree has changes no Verified task covers; `saw task retier` raises the tier) | hard under `auto`; soft under `assisted` | `features.verify_hook`, `verify.mode`, `routing.trivial_max_files`, `routing.trivial_max_lines`, `routing.critical_paths` | |
 | | Low-risk lane: a diff that touches only docs (`*.md` and doc files under `docs/`; not skills, agents, hooks, prompts, rules, CLAUDE/AGENTS files, CI, `docs/COMMANDS.md` or a sensitive or critical path), judged from the repository's top over everything no Verified task covers, owes `verify.low_risk.run` (none by default) instead of its tier's checks, so it commits with no test or review; `saw task status` says Verified and why. `trivial_max_lines` > 0 also covers a tiny trivial-tier diff with no data path. A committed `workflow.toml` can only narrow it | on (docs only) | `verify.low_risk.paths`, `verify.low_risk.exclude`, `verify.low_risk.run`, `verify.low_risk.trivial_max_lines` | |
 | | Owner waiver: `saw task waive <check> [<check>...] --reason "<why>"`, from your own terminal (not Claude Code), skips one or more checks on the open task (a review, or a mechanical one such as `test`); it counts toward Verified and shows in `saw task status` and the report | on | | |
 | | Review cap (`verify.max_review_rounds`): once a reviewer has signed that many verdicts on a task without a pass, the guard denies launching it again and denies commit and push, a later verdict isn't recorded, and the agent asks you one question: "Run another round" (`saw task reopen <check> [--rounds N]`) or "Accept as verified, commit and push" (`saw task waive <check>`). Both are owner only, from your own terminal | on | | |
@@ -53,23 +84,23 @@ Defaults are what a fresh `saw init` gives you. "Key" is the setting that contro
 | | Advisor consult on standard+ (Claude Code's advisor, Opus 5.5 by default) | on | `features.advisor`, `advisor.model` | |
 | | PR description from commits and checks (`saw task pr-body`) | manual | | `gh` |
 | | Review agents (code, security, architecture, UI, research) | on | `[models.roles]`, `[models.phases]` (model + effort per phase and tier) | plugin |
-| | Independent read-only review session per unit | off | `[review_session]` | `claude` CLI |
+| | Independent read-only review session per unit (**deprecated**: use the signed reviewer subagents) | off | `[review_session]` | `claude` CLI |
 | | Whole-project auditors on chosen triggers | on | `features.audit`, `[audit]` | auditor skills |
 | Safety | Guard hook: deny-list, push, destructive and deploy approval, no secrets | on | `[safety]` | plugin |
 | | Autonomy per action (commit, push, PR, deps, sessions, global edits) | propose / ask | `[autonomy]` | plugin |
-| Context and tokens | Token budget per tier (`soft` warns, `hard` stops) | soft | `features.budgets`, `[tokens]` | |
+| Context and tokens | Token budget per tier (`soft` warns, `hard` stops) | hard under `auto`; soft under `assisted` | `features.budgets`, `[tokens]` | |
 | | `/compact` and handoff nudges | on | `features.compact_nudge`, `[context]` | |
 | | Claude Code auto-compact set from settings | inherit | `context.autocompact`, `context.autocompact_window` | |
 | | Task and session cost above the prompt, budget warnings, and the task state: "no task open" in a saw project, else tier, playbook and verification label (terminal `claude` only: mod bands and panes don't draw in the desktop app) | on | prompt-band `budgetUsd` | prompt-band mod |
 | | Handoff card on stop, `saw resume` in the next session | on | | plugin |
 | | Model per agent role | routed | `[models]` | |
 | | Reply tone and word cap, checked on Stop | on | `features.style_hook`, `[style]` | |
-| | Trail code map in task steps | off | `features.trail` | Trail CLI |
-| Sessions | One session per phase, stage or feature | soft | `[sessions]` | |
+| | Trail code map in task steps (Trail is required; under `auto` the preset also sets `trail.mode = "hard"`: raw grep and cat on source wait for a trail call) | on under auto when `trail` is on PATH / off under assisted | `features.trail` | Trail CLI |
+| Sessions | One session per phase, stage or feature | hard under `auto`; soft under `assisted` | `[sessions]` | |
 | | Worktree per complex task | on | `features.worktrees` | |
 | | Split a task across sessions | off | `features.parallel_sessions` | |
-| | `saw split`: a plan's branch headings become parallel worktrees | manual | `branch.base` | |
-| | Implementer agent writes planned units | off | `features.implementer` | |
+| | `saw split` (**deprecated**: use `saw org run`): a plan's branch headings become parallel worktrees | manual | `branch.base` | |
+| | Implementer agent writes planned units (**deprecated**) | off | `features.implementer` | |
 | UI and launch | unslop UI polish in the design playbook | off | `features.unslop` | unslop skill |
 | | Launch video after feature PRs | off | `features.brag` | brag skill, Hyperframes |
 | Knowledge | `docs/` vault (decisions, learnings, plans, features) | on | `saw init` | |
@@ -89,48 +120,19 @@ Defaults are what a fresh `saw init` gives you. "Key" is the setting that contro
 | Automation | Autopilot chains: `needs:` dependencies stack on the previous item's branch; `auto_approve_tiers` runs trivial/standard `[proposed]` items | off (`[]`) | `autopilot.auto_approve_tiers` | autopilot |
 | | Planner: `saw plan "<goal>"` writes ADR drafts, a roadmap and validated `[proposed]` queue items | manual | `[plan]` | `claude` CLI |
 
-## Project lifecycle (plan 14 WP12)
+## Project lifecycle
 
 | Feature | Default | Command | Notes |
 |---|---|---|---|
 | Start a project: init if needed, the architecture interview (one question at a time, each with a recommendation), ADRs with a `stack:` block, a UI direction, a roadmap of ~1-hour features | manual | `saw start` | Ends at one owner approval |
 | Roadmap check and owner-only signed approval | manual | `saw roadmap check`, `saw roadmap approve` | A content change needs approving again |
 | Spec per feature: the done contract in `docs/features/<slug>.md` (acceptance criteria, files in scope, tests, docs, ADR needed?, risk flags) | on with `saw next` | `saw next`, `saw next --ticket <ref>` | Auth, payments and data risks raise the tier to critical |
-| Continue a project: the next approved item becomes a spec and a feature task; a Verified end marks it done | manual | `saw next` | Units and handoffs come with plan 14 WP3 |
+| Continue a project: the next approved item becomes a spec and a feature task; a Verified end marks it done | manual | `saw next` | |
 | Existing repos: `saw init` records the detected stack as an ADR and fills AGENTS.md's commands; the interview skips what was detected | on | `saw init`, `saw start` | |
 
-## Automation baseline (2.0.0-beta.1)
+## Org module (opt-in)
 
-`automation = "auto"` (the default) turns these on together; `assisted` keeps v1's soft defaults and `manual` turns the automation off. A committed `workflow.toml` can still only tighten guardrails. Details per key: [COMMANDS.md](COMMANDS.md#automation-baseline-keys-200-beta1).
-
-| Feature | `auto` | `assisted` | Key |
-|---|---|---|---|
-| Automation level: one key sets the presets below; keys set in the same layer win | auto | assisted | `automation` |
-| A code prompt opens a full task (rules classifier, no model call); questions, chat and plan mode are skipped; `saw task reclassify` fixes it once | start | open | `routing.auto` |
-| Write-shaped shell commands (`>`, `tee`, `sed -i`, `mv`, `rm`, `git apply`) need an open task | on | on | `routing.mode` |
-| Every enforcement mode hard (routing, verify, tdd, tokens, style, sessions) | hard | soft | `*.mode` |
-| Branch names follow `<type>/<description>` (Conventional Branch: lowercase, digits, hyphens, dots); guard denies `switch -c`, `checkout -b`, `branch`, `worktree add -b` and pushes to other names (the default branch `main`/`master`/`branch.base` is exempt; committing on it is still blocked by `features.branch_guard`) | on | off | `branch.enforce_names`, `branch.types` |
-| Base branch detected (`gh`, `origin/HEAD`, `main`, `master`), cached a day | auto | main | `branch.base`, `repo.protect.branch` |
-| Fetch and fast-forward the branch at task start (never rebases) | on | off | `branch.fast_forward` |
-| Signed reviews: only a reviewer subagent's verdict, signed at SubagentStop, passes a review check; `saw task record code_review` from the main session doesn't count | signed | off | `verify.require_review_evidence` |
-| Reviewers picked from the diff: code + security (≤10 lines), + scope (≤100), the full set above that or on auth, crypto, secrets and CI paths; `data-reviewer` on migrations, data access and auth; `port-reviewer` when the task has `--port-from` | on | n/a | `agents/*-reviewer.md` |
-| Read-only reviewers: write-shaped Bash from a reviewer agent is denied, and a reviewer that edited files isn't signed | on | on | |
-| Stop block cap written to Claude Code's settings by `saw sync` | 3 | Claude Code's default | `verify.stop_block_cap` |
-| Commit and push to a convention-named feature branch without asking (never the base branch, never force); `gh pr create` asks; merge, deploy and publish stay denied | allow | v1 levels | `autonomy.actions.commit`, `autonomy.actions.push`, `safety.push` |
-| `saw sync` writes the matching Claude Code allow, ask and deny rules (tracked in `.saw/permission-rules.json`) and the global CLAUDE.md branch-types line | on | on | |
-| Trail first: raw grep, cat and `sed -n` on source are denied until a trail call has run in the task; a warning on every prompt while trail is missing | hard (`features.trail` when `trail` is on PATH) | soft | `trail.mode`, `features.trail` |
-| Model pairing by tier (D28): implementer, reviewer, second opinion on critical | on | v1 roles | `models.roles.implementer.<tier>`, `models.roles.reviewer.<tier>`, `models.roles.second_opinion.critical` |
-| Cost caps for headless runs (0 = none) | 1 / 5 / 15 / 30 USD per task, 50 USD a day, 200 turns | 0 | `budgets.task.<tier>`, `budgets.daily_usd`, `budgets.max_turns` |
-| `.gitignore` hygiene on `init`, `doctor --fix` and `task start` (`.saw/`, `workflow.local.toml`, `.claude/settings.local.json`, `graft/`, `.trail/cache/`); `doctor --fix --untrack` untracks a committed `.saw/` | on | on | |
-| Compaction keeps the task: PreCompact prints the task, its step and the open review findings; SessionStart after a compact puts them back; the context nudge asks for `/compact`, not a handoff | on | handoff nudge | `features.compact_nudge` |
-| Merged feature groups: `insights` (retro, metrics, audit), `context` (style_hook, compact_nudge, budgets), `recommend` (also skill_finder) | on | on | `features.insights`, `features.context`, `features.recommend` |
-| Pipeline stages in place of the grilling, task_skills and docs_step toggles | grill, skills, docs | same | `pipeline.stages` |
-| Opt-in mod features (moving out to mods) | off | on | `features.obsidian`, `features.about_me`, `features.advisor` (`brag`, `unslop` already off) |
-| Deprecated, removed in plan 03: `saw split`, `[review_session]` / `saw review-session`, the implementer agent; `saw migrate` names them and session start says so once | warns | warns | `features.implementer`, `review_session.enabled` |
-
-## Org kernel (2.0.0-beta.2)
-
-Roles, teams and processes as files, a business layer, and identity in the guard. A separate opt-in module (ADR 0005): source in `packages/org/`, plugin `saw-org`, released with saw. Off by default: `saw org enable` turns it on, `saw org disable` off. With it off, core loads no org code and the org commands say so. Details: [COMMANDS.md](COMMANDS.md#org-keys-200-beta2).
+Roles, teams and processes as files, a business layer, and identity in the guard. Most people never need it. A separate opt-in module ([ADR 0005](decisions/0005-core-lifecycle-org-module.md)): source in `packages/org/`, plugin `saw-org`, released with saw. Off by default: `saw org enable` turns it on, `saw org disable` off. With it off, core loads no org code and the org commands say so. Details: [CONFIG.md](CONFIG.md#org-module-org).
 
 | Feature | Default | Key | Needs |
 |---|---|---|---|
@@ -147,9 +149,9 @@ Roles, teams and processes as files, a business layer, and identity in the guard
 | `saw org enable \| disable [--scope ...]`: turn the org module on or off | off | `org.enabled` | |
 | `saw api task\|checks\|review\|guard\|handoff --json`: core state as JSON, the stable interface the org (or any tool) calls; `CORE_API_VERSION` 1 | manual | | |
 
-## Bus and board (2.0.0-beta.3)
+### Org module: bus and board
 
-Messages and work items that last without an agent running. Details: [COMMANDS.md](COMMANDS.md#bus-and-board-keys-200-beta3).
+Messages and work items that last without an agent running. Details: [CONFIG.md](CONFIG.md#org-module-bus-and-board).
 
 | Feature | Default | Key | Needs |
 |---|---|---|---|
@@ -161,9 +163,9 @@ Messages and work items that last without an agent running. Details: [COMMANDS.m
 | GitHub mirror: one issue per thread, redacted bodies, replies read back as external | off | `features.bus_github`, `autonomy.actions.bus_post` | `gh` |
 | Retention: threads of done items pruned, with a tombstone every transport carries so peers settle the same way | 90 days | `bus.retention_days` | |
 
-## Dispatcher and runners (2.0.0-beta.4)
+### Org module: dispatcher and runners
 
-Work on the board gets picked up by the right role, locally. Code in `packages/org/` (the org module layout of ADR 0005); core runs its CLI as a separate process. Details: [COMMANDS.md](COMMANDS.md#dispatcher-keys-200-beta4).
+Work on the board gets picked up by the right role, locally. Code in `packages/org/`; core runs its CLI as a separate process. Details: [CONFIG.md](CONFIG.md#org-module-dispatcher-and-runners).
 
 | Feature | Default | Key | Needs |
 |---|---|---|---|

@@ -2,6 +2,50 @@
 
 All notable changes to this project. Versions follow [Semantic Versioning](https://semver.org); entries are generated from Conventional Commits by `saw release`.
 
+## [Unreleased]
+
+Release 2.0.0. No date until it ships.
+
+### Breaking changes in 2.0.0
+
+- `automation = "auto"` is the default: a prompt opens a task, parallel sessions are allowed, and Trail is on whenever `trail` is on PATH. `automation = "assisted"` keeps the 1.x behaviour; `manual` also stops tasks opening themselves
+- every mode is hard under `auto`: the gate, guard, test-first, budgets, review evidence and Trail block instead of warning
+- branch names must be `<type>/<description>` (Conventional Commits types) before a commit or push; the default branch is exempt ([#115](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/115))
+- review checks (code, security, architecture, data, scope, port) pass only on a signed verdict from the reviewer subagent; `saw task record <review> pass` alone no longer counts
+- `verify.max_review_rounds` is 2 and a hard stop; after that the owner decides with `saw task waive` or `saw task reopen` ([#112](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/112))
+- Trail is required: `saw init` builds the index and `saw doctor --fix` repairs it ([#98](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/98))
+- deprecated: `saw review-session`, `saw split` and the implementer agent. `saw migrate` rewrites the old settings (`review_session.*`)
+
+### Features
+
+- Trail as a first-class requirement: `saw init` builds the index, SessionStart asks once when Trail is missing, unindexed or stale, `saw doctor` checks it, `--fix` repairs it, and `task start` and post-commit rebuild a stale index ([#98](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/98))
+- org dispatcher and runners (plan 03) with the bus and board (plan 02) ([#105](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/105)); the dev team and SDLC process (plan 04 PR A) ([#109](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/109))
+- `saw task waive` takes several checks at once ([#108](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/108))
+- project lifecycle (plan 14 WP12.2-12.6): `saw start` runs init if needed and prints the architecture interview, one question at a time with a recommendation each, then opens the foundation task ([#100](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/100)); `saw roadmap check | approve` validates `docs/plans/roadmap.md` (features of about one hour) and records the owner's one approval, signed and owner-only; `saw next` (or `saw next --ticket <ref>`) writes the feature's spec, the done contract in `docs/features/<slug>.md`, and opens its task; a Verified `saw task end` marks the item done and the spec shipped
+- `saw init` on a repo with code detects the stack, records it as an ADR with a `stack:` block (plan 12's input) and fills AGENTS.md's blank command lines; `saw start` then asks only what the code doesn't say
+- org module split out of core (ADR 0005): roles, teams and processes move to `packages/org/` with their own plugin `saw-org`, released with saw. Opt in with `saw org enable` (off by default; `/workflow-setup` asks "Run a team of agents?"). With it off, core loads no org code; `saw role|team|process|org lint` say the module is off. Core talks to the org only as a separate process, and `saw api task|checks|review|guard|handoff --json` is the stable interface the org calls. A test fails if core imports the org ([#99](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/99))
+- settings dashboard: `saw dashboard --serve` lists your projects (`saw projects`, `~/.saw/projects.json`) and edits every setting at the global, shared-project and only-me layers, switches mods on or off, and shows each project's statistics. Reached through a one-use launch address and a session cookie; writes also need the dashboard's origin and csrf key, and `saw guard` denies an agent talking to its API
+- `dashboard-pane` mod: `/dashboard-pane` opens the dashboard in a pane beside the chat (native view of the dashboard's JSON API; settings, mods and projects, writes included). It starts its own server on a free port (`saw dashboard --serve --port 0`, now allowed), trades the launch code at `GET /pane-session?k=<code>`, and stops the server when the pane closes. The browser dashboard is unchanged
+- `dashboard-pane`: card layout with On/Off switches, a settings filter, group buttons, and project and mod cards with their status; a toast names the setting once the server reads the change back, and a mismatch is warned about in the pane
+- `saw projects list | add | remove`; `saw init` and `saw task start` register the folder they run in
+- `isKnownKey` rejects `__proto__`, `constructor` and `prototype` segments, so `saw config set verify.__proto__.run` can no longer reach the prototype chain
+
+### Fixes
+
+- install (WP0): executable `saw`, an isolated test `SAW_HOME`, beta.2 manifests and install docs ([#96](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/96)); the suite no longer writes to the real `~/.saw/projects.json` ([#97](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/97))
+- guard: checks the repo a command acts on, not the session's checkout ([#106](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/106)); rewrites a saw agent's model instead of denying the call ([#111](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/111)); doesn't read shell redirections as branch names ([#114](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/114)); exempts the default branch from the branch naming rule ([#115](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/115))
+- review: signed reviews survive line-ending and BOM-only changes ([#108](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/108)); a reviewer's verdict is signed in the sibling worktree it names ([#113](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/113)); `verify.max_review_rounds` is a hard stop and `saw task reopen` is owner-only ([#112](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/112))
+- tests: parallel shards, shared git fixtures, quiet runs and a 15 s timeout ([#104](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/104))
+- `dashboard-pane`: on Windows, where `saw` on PATH is a shell shim that cannot be spawned without a shell, the pane finds the checkout (`where saw`) and runs its CLI with bun. macOS and Linux run `saw` directly, as before
+
+### Docs
+
+- README and install/update guide simplified ([#110](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/110)); v2 docs overhaul: `docs/CONFIG.md`, `docs/GLOSSARY.md`, uninstall and release-channel how-tos, Get started rewritten for `auto`
+
+### Removed
+
+- ECC support: the optional ECC plugin, `features.ecc`, `SAW_WITH_ECC` and the doctor checks for it. A leftover `features.ecc` in your settings is ignored with a warning.
+
 ## [2.0.0-beta.2] - 2026-11-30
 
 ### Features
@@ -19,7 +63,7 @@ All notable changes to this project. Versions follow [Semantic Versioning](https
 
 ### Docs
 
-- one install route in the README: clone, `bin/` on PATH, bootstrap, then `/workflow-setup`; prerequisites listed (bun, git, claude, gh 2.94+, gitleaks, Trail optional)
+- one install route in the README: clone, `bin/` on PATH, bootstrap, then `/workflow-setup`; prerequisites listed (bun, git, claude, gh 2.94+, gitleaks, Trail optional; required from 2.0.0)
 - [upgrade guide from 1.x to 2.0](docs/how-to/upgrade-v2.md)
 - plan 13: every step learns from its failures ([#94](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/94))
 
@@ -57,27 +101,6 @@ All notable changes to this project. Versions follow [Semantic Versioning](https
 - compare canonical paths, so macOS /private/var and Windows short-name temp dirs count as inside the project
 - find the saw checkout when the host has no saw on PATH ([#81](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/81))
 - run saw through bun when its PATH shim cannot be spawned ([#80](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/80))
-
-## [Unreleased]
-
-### Features
-
-- project lifecycle (plan 14 WP12.2-12.6): `saw start` runs init if needed and prints the architecture interview, one question at a time with a recommendation each, then opens the foundation task; `saw roadmap check | approve` validates `docs/plans/roadmap.md` (features of about one hour) and records the owner's one approval, signed and owner-only; `saw next` (or `saw next --ticket <ref>`) writes the feature's spec, the done contract in `docs/features/<slug>.md`, and opens its task; a Verified `saw task end` marks the item done and the spec shipped
-- `saw init` on a repo with code detects the stack, records it as an ADR with a `stack:` block (plan 12's input) and fills AGENTS.md's blank command lines; `saw start` then asks only what the code doesn't say
-- org module split out of core (ADR 0005): roles, teams and processes move to `packages/org/` with their own plugin `saw-org`, released with saw. Opt in with `saw org enable` (off by default; `/workflow-setup` asks "Run a team of agents?"). With it off, core loads no org code; `saw role|team|process|org lint` say the module is off. Core talks to the org only as a separate process, and `saw api task|checks|review|guard|handoff --json` is the stable interface the org calls. A test fails if core imports the org
-- settings dashboard: `saw dashboard --serve` lists your projects (`saw projects`, `~/.saw/projects.json`) and edits every setting at the global, shared-project and only-me layers, switches mods on or off, and shows each project's statistics. Reached through a one-use launch address and a session cookie; writes also need the dashboard's origin and csrf key, and `saw guard` denies an agent talking to its API
-- `dashboard-pane` mod: `/dashboard-pane` opens the dashboard in a pane beside the chat (native view of the dashboard's JSON API; settings, mods and projects, writes included). It starts its own server on a free port (`saw dashboard --serve --port 0`, now allowed), trades the launch code at `GET /pane-session?k=<code>`, and stops the server when the pane closes. The browser dashboard is unchanged
-- `dashboard-pane`: card layout with On/Off switches, a settings filter, group buttons, and project and mod cards with their status; a toast names the setting once the server reads the change back, and a mismatch is warned about in the pane
-- `saw projects list | add | remove`; `saw init` and `saw task start` register the folder they run in
-- `isKnownKey` rejects `__proto__`, `constructor` and `prototype` segments, so `saw config set verify.__proto__.run` can no longer reach the prototype chain
-
-### Fixes
-
-- `dashboard-pane`: on Windows, where `saw` on PATH is a shell shim that cannot be spawned without a shell, the pane finds the checkout (`where saw`) and runs its CLI with bun. macOS and Linux run `saw` directly, as before
-
-### Removed
-
-- ECC support: the optional ECC plugin, `features.ecc`, `SAW_WITH_ECC` and the doctor checks for it. A leftover `features.ecc` in your settings is ignored with a warning.
 
 ## [1.0.3] - 2026-11-11
 
