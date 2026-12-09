@@ -1,6 +1,7 @@
 # ADR 0002: reviews count only when a reviewer subagent signs them
 
-- Status: **accepted** (owner, 2026-11-28)
+- Status: **completed** (accepted by owner 2026-11-28; implemented on `release/v2.0.0` in `cli/src/signed-review.ts`, checked 2026-12-09). Locked: change it with a new ADR that amends or supersedes it.
+- Amended by: [ADR 0006](0006-simplified-lifecycle.md) (owner overrides need a native permission prompt, and the prompt-text stop-reviews path is removed; model-driven `review.auto`; a batch integration review)
 - Date: 2026-11-28
 - Related: [ADR 0001](0001-v2-org-kernel.md), [plan 00](../plans/v2/00-automation-baseline.md)
 

@@ -1,6 +1,6 @@
 # ADR 0003: the git bus transport uses an orphan `saw-org` branch in the same repo
 
-- Status: **accepted** (owner, 2026-11-29)
+- Status: **completed** (accepted by owner 2026-11-29; implemented on `release/v2.0.0` in `packages/org/src/transport-git.ts`, checked 2026-12-09). Locked: change it with a new ADR that amends or supersedes it.
 - Date: 2026-11-29
 - Related: [ADR 0001](0001-v2-org-kernel.md), [plan 02](../plans/v2/02-bus-and-board.md)
 

@@ -1,6 +1,6 @@
 # ADR 0001: saw 2.0 is built on an org kernel with pluggable runners
 
-- Status: **accepted** (owner, 2026-11-28)
+- Status: **completed** (accepted by owner 2026-11-28; implemented on `release/v2.0.0` in `packages/org`, checked 2026-12-09). Locked: change it with a new ADR that amends or supersedes it.
 - Date: 2026-11-12
 - Supersedes: nothing. First recorded decision.
 
