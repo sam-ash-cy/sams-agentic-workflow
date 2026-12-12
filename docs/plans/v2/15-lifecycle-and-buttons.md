@@ -517,6 +517,59 @@ Skill slots map only to skills, never to agents. `saw sync` must not deny or poi
 - The Part J ADR lock in the guard, and `saw adr unlock`.
 - Part I: bootstrap parity, `engineering` removed, skills remapped, the `AUTOMATION_PRESET` change, and the fresh-bootstrap test **for what exists at this stage**. Each later stage adds its own assertions to that test.
 - Doc drift fixed (COMMANDS hooks table, advisor in the tier table, router §3).
+- **Version bumps** (owner request, 2026-12-12):
+  - Bump to `2.0.0-beta.5`. The redirect fix (#114) shipped without a bump, so installs stayed on the cached `beta.4` code.
+  - Add a CI check that fails a PR into `release/*` or `main` when files under `cli/`, `hooks/`, `skills/`, `agents/`, `mods/` or `packages/` change but `.claude-plugin/plugin.json` keeps the same version.
+  - Each mod's own `plugin.json` gets the same check.
+  - Docs-only PRs are exempt.
+
+**1b. Modularise (owner request, 2026-12-12).** This stage only moves code: no behaviour changes, no new features, and the full test suite must pass unchanged before and after. It runs straight after stage 1, because stage 1 removes autopilot, review-session and split first, and because stages 2 to 7 all add commands. Measured on `origin/release/v2.0.0`:
+
+| File | Lines | Problem |
+|---|---|---|
+| `cli/src/main.ts` | 1914 | `run()` is one ~830-line function (L295-1122) with 63 `if (command === …)` branches and 62 imports. Every new command edits it, so it is the merge-conflict hotspot |
+| `cli/src/task.ts` | 1039 | 55 functions across six concerns: task state, check results, required checks and steps, status and gate, git tree fingerprints, tier floor and low-risk lane |
+| `cli/src/signed-review.ts` | 648 | Reviewer selection, signing and verification, and prompts in one file |
+| `cli/src/defaults.ts` | 617 | Mostly data, so it can stay. Split only `task_skills` and the presets if they grow |
+| `cli/src/` | 69 files | Flat. Related files share only a name prefix: `dashboard-*` (4), guards (`guard`, `verify-guard`, `routing-guard`, `model-guard`, `org-gate`), and context (`context`, `compact`, `autocompact`) |
+| `mods/render/hooks/render.tsx` | 3048 | Nothing to do: the mod is dropped in stage 1 |
+
+What changes:
+- **Commands:**
+  - `cli/src/commands/<area>.ts` holds one file per command group (config, task, docs, doctor, deps, mods, eval, and so on).
+  - Each file exports `{ name, subs?, run(ctx, args) }`.
+  - `main.ts` keeps only `parseArgs`, the hook dispatch and a registry table, and should end up under 200 lines.
+  - A new command means a new file plus one registry line.
+- **`task.ts`** becomes `cli/src/task/`:
+  - `store.ts` (state I/O)
+  - `checks.ts` (results and required checks)
+  - `steps.ts` (steps and skills)
+  - `status.ts` (status, gate and report)
+  - `tree.ts` (git fingerprints)
+  - `floor.ts` (tier floor, diff and low-risk lane)
+  - `index.ts` re-exports everything, so callers keep importing from `./task` and diffs stay small. The old `task.ts` is deleted so the path resolves only one way.
+- **`signed-review.ts`** becomes `review/select.ts`, `review/sign.ts` and `review/prompts.ts`, with the same re-export rule.
+- **Folders** for the prefix families: `guards/`, `dashboard/`, `context/`.
+  - Moves use `git mv`, so history follows.
+  - Every import path is updated in the same commit.
+- **Size guard,** a new test (`cli/test/size.test.ts`):
+  - It scans `cli/src`, `cli/test`, `hooks/`, `mods/` and `packages/`, skipping `node_modules` and the dropped mods.
+  - It fails when a file passes 500 lines or a function passes 120 lines.
+  - Test files may reach 600 lines. Anything above that gets split by area.
+  - Files over a limit today, such as `packages/org/src/board.ts` at 495 lines and `mods/dashboard-pane/hooks/register.tsx` at 438, are measured at the start of 1b. Each is split in 1b or allowlisted with a reason and an owner stage.
+  - Data files such as `defaults.ts` go on an allowlist that names the reason.
+  - It counts lines the way `wc -l` does. PowerShell's `Measure-Object -Line` skips blank lines and undercounts.
+
+Why it pays off:
+- An edit then needs one small file rather than a range hunt through `main.ts`.
+- Reviewers see a focused diff.
+- Stages 2, 3 and 7 no longer collide in `run()`.
+
+Tier: standard, with the arch-reviewer run on the folder layout before any move. Verification:
+- the full `bun test` passes before and after with the same test count;
+- `saw doctor` is clean;
+- every hook entry in `hooks/hooks.json` still resolves;
+- `trail build` runs after the moves.
 
 **1b. Modularise (owner request, 2026-12-12).** This stage only moves code: no behaviour changes, no new features, and the full test suite must pass unchanged before and after. It runs straight after stage 1, because stage 1 removes autopilot, review-session and split first, and because stages 2 to 7 all add commands. Measured on `origin/release/v2.0.0`:
 
