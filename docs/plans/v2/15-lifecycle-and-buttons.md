@@ -517,6 +517,21 @@ Skill slots map only to skills, never to agents. `saw sync` must not deny or poi
 - The Part J ADR lock in the guard, and `saw adr unlock`.
 - Part I: bootstrap parity, `engineering` removed, skills remapped, the `AUTOMATION_PRESET` change, and the fresh-bootstrap test **for what exists at this stage**. Each later stage adds its own assertions to that test.
 - Doc drift fixed (COMMANDS hooks table, advisor in the tier table, router §3).
+- **Merged-PR guard** (owner request, 2026-12-12). This stops new work landing on a branch whose PR has already been merged or closed.
+  - **Setting:** `pr.after_merge = "ask"` (`ask`, `deny` or `off`), settable globally and per project.
+  - **What it guards:** `git commit` and `git push`.
+    - The guard looks up the current branch's PR state with `gh pr view <branch> --json number,state`.
+    - The result is cached in `.saw/` for 5 minutes and refreshed after every push.
+    - If the state is `MERGED` or `CLOSED`, it asks (or denies): "PR #N for `<branch>` was merged. Start a new branch from the updated base and open a new PR."
+  - **`saw branch fresh <type>/<desc>`:**
+    1. Fetches the base.
+    2. Creates the new branch from `origin/<base>`.
+    3. Carries uncommitted changes across.
+    4. Cherry-picks any commits made after the merge, then prints the PR step.
+  - **Notes:**
+    - SessionStart and UserPromptSubmit add a one-line note once per session when the current branch's PR has merged.
+    - For a stacked PR whose base branch merged, the guard suggests a retarget.
+  - **Without `gh` or offline:** the guard skips the check and prints a one-line note. It never blocks.
 - **Version bumps** (owner request, 2026-12-12):
   - Bump to `2.0.0-beta.5`. The redirect fix (#114) shipped without a bump, so installs stayed on the cached `beta.4` code.
   - Add a CI check that fails a PR into `release/*` or `main` when files under `cli/`, `hooks/`, `skills/`, `agents/`, `mods/` or `packages/` change but `.claude-plugin/plugin.json` keeps the same version.
@@ -557,6 +572,22 @@ What changes:
   - It fails when a file passes 500 lines or a function passes 120 lines.
   - Test files may reach 600 lines. Anything above that gets split by area.
   - Files over a limit today, such as `packages/org/src/board.ts` at 495 lines and `mods/dashboard-pane/hooks/register.tsx` at 438, are measured at the start of 1b. Each is split in 1b or allowlisted with a reason and an owner stage.
+  - The test calls the generic `saw` size feature below, so saw checks itself with the same code its users get.
+- **Size as a workflow feature** (owner request, 2026-12-12), for every project saw runs in:
+  - **Settings** (a new `[structure]` group), global and per project:
+    - `max_file_lines = 500`
+    - `max_function_lines = 120`
+    - `max_test_file_lines = 600`
+    - `mode = "soft"` (`off`, `soft` or `hard`)
+    - `allow = []` (paths, each with a reason)
+    - `include` and `exclude` globs. Defaults skip `node_modules`, `vendor`, build output, lock files and generated files.
+  - **Nudge while coding:** a PostToolUse hook on Edit and Write. It sends one short note to the model's context, naming the file, its size and a suggested split.
+    - It fires only when an edit takes a file from under a limit to over it, never on every edit to a file that is already large.
+    - It fires at most once per file per task. Flagged files are stored in the task state in `.saw/`.
+    - It never blocks a Stop and never asks for a rewrite, so it cannot cause double replies (the style-check lesson).
+  - **Check:** `saw run size` measures only the files in the task diff. In `soft` mode it reports. In `hard` mode it is a required check for standard tier and above.
+  - **Upkeep:** `/clean-up-project` (stage 7) lists every file over a limit across the repo.
+  - **Languages:** file lines for any text file. Function lines use Trail spans when Trail is available and a brace or indent heuristic otherwise. That covers TS/JS, PHP, Python and Go.
   - Data files such as `defaults.ts` go on an allowlist that names the reason.
   - It counts lines the way `wc -l` does. PowerShell's `Measure-Object -Line` skips blank lines and undercounts.
 
