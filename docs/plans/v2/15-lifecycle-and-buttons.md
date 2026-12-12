@@ -517,6 +517,49 @@ Skill slots map only to skills, never to agents. `saw sync` must not deny or poi
 - The Part J ADR lock in the guard, and `saw adr unlock`.
 - Part I: bootstrap parity, `engineering` removed, skills remapped, the `AUTOMATION_PRESET` change, and the fresh-bootstrap test **for what exists at this stage**. Each later stage adds its own assertions to that test.
 - Doc drift fixed (COMMANDS hooks table, advisor in the tier table, router §3).
+- **Stop gate stops repeating itself** (owner request, 2026-12-12). Today, while a task is unverified, the gate blocks every turn-end and re-sends the same missing-checks list, even when the session is only waiting on a background `saw run`. The fix:
+  - **Fingerprint:** each block stores a fingerprint of its missing checks and the tree hash in `.saw/`.
+  - **Nothing changed since the last block:** let the stop through, with a one-line status as a `systemMessage`.
+  - **A `saw run` still in flight:** let the stop through quietly. `saw run` writes a running marker and clears it on exit.
+  - **Anything changed** (a new edit, a check result, a review): the gate blocks again as normal.
+  - **Hard gates are unchanged.** A PR or push still needs Verified.
+  - **Tests:** a repeat stop with no change passes, and a change after a block blocks again.
+- **No repeat prompting, in any hook** (owner request, 2026-12-12). The Stop-gate rule above applies to every hook, in the core and in the kept mods.
+  - **Shared helper:** `cli/src/hooks/once.ts` exports `once(kind, key, fingerprint)`. Every hook that blocks or adds context goes through it; it absorbs the existing `guardHookOnce`.
+  - **State** lives in `.saw/hook-seen.json`, per session. It is cleared after a compact, so the model sees each note once more after losing its context.
+
+  | Hook | Today | Rule |
+  |---|---|---|
+  | Stop `gate` | Blocks every turn-end with the same list | As above |
+  | Stop `style-check` | Blocks and forces a rewrite, which means a second reply | Never blocks. Soft mode only: one note on the next turn |
+  | SubagentStop `subagent-hook` (report bounce) | Can bounce the same report again | Bounces once per report fingerprint. An identical resend passes, with a note to the orchestrator |
+  | UserPromptSubmit `context` (recommend, compact, register, plugin offers) | The same line can appear on every prompt | Each note at most once per session, or once per task when it is task-specific. It comes back only when the state behind it changes (for example context % crossing the next threshold) |
+  | SessionStart `session-start` | Fine, except the stale-task note, which repeats on every resume | The stale-task note appears once per session |
+  | PreToolUse `guard` denies | The full deny text on every attempt | Still denies every time, because safety is unchanged. The full text comes first, then a one-line "denied again: `<rule>`" for the same rule in the same session |
+  | PostToolUse `session-hook`, `format-hook`, PostToolUseFailure | Notes per call | Each note once per file per task |
+  | Mods (`prompt-band`, `dashboard-pane`, `workflow-pane`) | UI only | Unchanged. Any note they add uses `once` |
+
+  - **Input hygiene:** no hook reads text from tool output or session notes as an owner instruction (Part G). The false "stop reviews" waiver from a quoted session note is a test case.
+  - **Hard bound:** `verify.stop_block_cap` stays as the hard limit on blocks.
+  - **Test:** `cli/test/hook-repeat.test.ts` runs each hook twice with identical input.
+    - The second run must not block and must add no repeated context.
+    - A changed input must fire again.
+    - A guard deny must still deny.
+- **Merged-PR guard** (owner request, 2026-12-12). This stops new work landing on a branch whose PR has already been merged or closed.
+  - **Setting:** `pr.after_merge = "ask"` (`ask`, `deny` or `off`), settable globally and per project.
+  - **What it guards:** `git commit` and `git push`.
+    - The guard looks up the current branch's PR state with `gh pr view <branch> --json number,state`.
+    - The result is cached in `.saw/` for 5 minutes and refreshed after every push.
+    - If the state is `MERGED` or `CLOSED`, it asks (or denies): "PR #N for `<branch>` was merged. Start a new branch from the updated base and open a new PR."
+  - **`saw branch fresh <type>/<desc>`:**
+    1. Fetches the base.
+    2. Creates the new branch from `origin/<base>`.
+    3. Carries uncommitted changes across.
+    4. Cherry-picks any commits made after the merge, then prints the PR step.
+  - **Notes:**
+    - SessionStart and UserPromptSubmit add a one-line note once per session when the current branch's PR has merged.
+    - For a stacked PR whose base branch merged, the guard suggests a retarget.
+  - **Without `gh` or offline:** the guard skips the check and prints a one-line note. It never blocks.
 - **Version bumps** (owner request, 2026-12-12):
   - Bump to `2.0.0-beta.5`. The redirect fix (#114) shipped without a bump, so installs stayed on the cached `beta.4` code.
   - Add a CI check that fails a PR into `release/*` or `main` when files under `cli/`, `hooks/`, `skills/`, `agents/`, `mods/` or `packages/` change but `.claude-plugin/plugin.json` keeps the same version.
@@ -557,54 +600,22 @@ What changes:
   - It fails when a file passes 500 lines or a function passes 120 lines.
   - Test files may reach 600 lines. Anything above that gets split by area.
   - Files over a limit today, such as `packages/org/src/board.ts` at 495 lines and `mods/dashboard-pane/hooks/register.tsx` at 438, are measured at the start of 1b. Each is split in 1b or allowlisted with a reason and an owner stage.
-  - Data files such as `defaults.ts` go on an allowlist that names the reason.
-  - It counts lines the way `wc -l` does. PowerShell's `Measure-Object -Line` skips blank lines and undercounts.
-
-Why it pays off:
-- An edit then needs one small file rather than a range hunt through `main.ts`.
-- Reviewers see a focused diff.
-- Stages 2, 3 and 7 no longer collide in `run()`.
-
-Tier: standard, with the arch-reviewer run on the folder layout before any move. Verification:
-- the full `bun test` passes before and after with the same test count;
-- `saw doctor` is clean;
-- every hook entry in `hooks/hooks.json` still resolves;
-- `trail build` runs after the moves.
-
-**1b. Modularise (owner request, 2026-12-12).** This stage only moves code: no behaviour changes, no new features, and the full test suite must pass unchanged before and after. It runs straight after stage 1, because stage 1 removes autopilot, review-session and split first, and because stages 2 to 7 all add commands. Measured on `origin/release/v2.0.0`:
-
-| File | Lines | Problem |
-|---|---|---|
-| `cli/src/main.ts` | 1914 | `run()` is one ~830-line function (L295-1122) with 63 `if (command === …)` branches and 62 imports. Every new command edits it, so it is the merge-conflict hotspot |
-| `cli/src/task.ts` | 1039 | 55 functions across six concerns: task state, check results, required checks and steps, status and gate, git tree fingerprints, tier floor and low-risk lane |
-| `cli/src/signed-review.ts` | 648 | Reviewer selection, signing and verification, and prompts in one file |
-| `cli/src/defaults.ts` | 617 | Mostly data, so it can stay. Split only `task_skills` and the presets if they grow |
-| `cli/src/` | 69 files | Flat. Related files share only a name prefix: `dashboard-*` (4), guards (`guard`, `verify-guard`, `routing-guard`, `model-guard`, `org-gate`), and context (`context`, `compact`, `autocompact`) |
-| `mods/render/hooks/render.tsx` | 3048 | Nothing to do: the mod is dropped in stage 1 |
-
-What changes:
-- **Commands:**
-  - `cli/src/commands/<area>.ts` holds one file per command group (config, task, docs, doctor, deps, mods, eval, and so on).
-  - Each file exports `{ name, subs?, run(ctx, args) }`.
-  - `main.ts` keeps only `parseArgs`, the hook dispatch and a registry table, and should end up under 200 lines.
-  - A new command means a new file plus one registry line.
-- **`task.ts`** becomes `cli/src/task/`:
-  - `store.ts` (state I/O)
-  - `checks.ts` (results and required checks)
-  - `steps.ts` (steps and skills)
-  - `status.ts` (status, gate and report)
-  - `tree.ts` (git fingerprints)
-  - `floor.ts` (tier floor, diff and low-risk lane)
-  - `index.ts` re-exports everything, so callers keep importing from `./task` and diffs stay small. The old `task.ts` is deleted so the path resolves only one way.
-- **`signed-review.ts`** becomes `review/select.ts`, `review/sign.ts` and `review/prompts.ts`, with the same re-export rule.
-- **Folders** for the prefix families: `guards/`, `dashboard/`, `context/`.
-  - Moves use `git mv`, so history follows.
-  - Every import path is updated in the same commit.
-- **Size guard,** a new test (`cli/test/size.test.ts`):
-  - It scans `cli/src`, `cli/test`, `hooks/`, `mods/` and `packages/`, skipping `node_modules` and the dropped mods.
-  - It fails when a file passes 500 lines or a function passes 120 lines.
-  - Test files may reach 600 lines. Anything above that gets split by area.
-  - Files over a limit today, such as `packages/org/src/board.ts` at 495 lines and `mods/dashboard-pane/hooks/register.tsx` at 438, are measured at the start of 1b. Each is split in 1b or allowlisted with a reason and an owner stage.
+  - The test calls the generic `saw` size feature below, so saw checks itself with the same code its users get.
+- **Size as a workflow feature** (owner request, 2026-12-12), for every project saw runs in:
+  - **Settings** (a new `[structure]` group), global and per project:
+    - `max_file_lines = 500`
+    - `max_function_lines = 120`
+    - `max_test_file_lines = 600`
+    - `mode = "soft"` (`off`, `soft` or `hard`)
+    - `allow = []` (paths, each with a reason)
+    - `include` and `exclude` globs. Defaults skip `node_modules`, `vendor`, build output, lock files and generated files.
+  - **Nudge while coding:** a PostToolUse hook on Edit and Write. It sends one short note to the model's context, naming the file, its size and a suggested split.
+    - It fires only when an edit takes a file from under a limit to over it, never on every edit to a file that is already large.
+    - It fires at most once per file per task. Flagged files are stored in the task state in `.saw/`.
+    - It never blocks a Stop and never asks for a rewrite, so it cannot cause double replies (the style-check lesson).
+  - **Check:** `saw run size` measures only the files in the task diff. In `soft` mode it reports. In `hard` mode it is a required check for standard tier and above.
+  - **Upkeep:** `/clean-up-project` (stage 7) lists every file over a limit across the repo.
+  - **Languages:** file lines for any text file. Function lines use Trail spans when Trail is available and a brace or indent heuristic otherwise. That covers TS/JS, PHP, Python and Go.
   - Data files such as `defaults.ts` go on an allowlist that names the reason.
   - It counts lines the way `wc -l` does. PowerShell's `Measure-Object -Line` skips blank lines and undercounts.
 
