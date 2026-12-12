@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { layerPaths, loosens, resolve } from "../src/config";
 import { run } from "../src/main";
-import { recordReview } from "../src/review-session";
 import { currentTask, reviewEvidence, startTask, taskReport } from "../src/task";
 
 const PASS = "- [nit] a.ts:1: naming\nverdict: pass\n";
@@ -32,9 +31,9 @@ test("off (the default): a review pass needs nothing", () => {
 
 test("a committed workflow.toml can require evidence but never waive it", () => {
   expect(loosens("verify.require_review_evidence", "agent")).toBe(false);
-  expect(loosens("verify.require_review_evidence", "review_session")).toBe(false);
+  expect(loosens("verify.require_review_evidence", "signed")).toBe(false);
   // Your own layer may lower it.
-  const dir = project("review_session", '[verify]\nrequire_review_evidence = "off"\n');
+  const dir = project("signed",'[verify]\nrequire_review_evidence = "off"\n');
   expect((config(dir).verify as { require_review_evidence: string }).require_review_evidence).toBe("off");
   // A cloned repo's workflow.toml can't lower what your global layer set.
   const strict = mkdtempSync(join(tmpdir(), "saw-ev-"));
@@ -62,22 +61,6 @@ test("agent: a pass needs a passing report under .saw/reviews/ written during th
   const old = saved(dir, "old.md", PASS);
   utimesSync(join(dir, old), new Date("2020-01-01"), new Date("2020-01-01"));
   expect(reviewEvidence(dir, c, task, "code_review", "pass", old).problem).toContain("before this task started");
-  // A review session (run or recorded) also counts under agent.
-  recordReview(dir, "feature", "x", "both", PASS);
-  expect(reviewEvidence(dir, c, task, "security_review", "pass").report).toBe(".saw/reviews/x.md");
-});
-
-test("review_session: only a session saw ran counts, and its latest verdict decides", () => {
-  const dir = project("review_session");
-  const c = config(dir);
-  const task = startTask(dir, "standard", "feature");
-  expect(reviewEvidence(dir, c, task, "code_review", "pass", saved(dir, "cr.md", PASS)).problem).toContain("not --report");
-  recordReview(dir, "feature", "x", "both", PASS); // review-session record: self-attested
-  expect(reviewEvidence(dir, c, task, "code_review", "pass").problem).toContain("no review report");
-  recordReview(dir, "feature", "x", "both", PASS, new Date(), "ran");
-  expect(reviewEvidence(dir, c, task, "code_review", "pass").report).toBe(".saw/reviews/x.md");
-  recordReview(dir, "feature", "x", "both", "verdict: fail\n", new Date(Date.now() + 1000), "ran");
-  expect(reviewEvidence(dir, c, task, "code_review", "pass").problem).toContain("verdict: fail");
 });
 
 test("saw task record refuses an unbacked pass and links the report in saw task report", () => {
@@ -87,26 +70,6 @@ test("saw task record refuses an unbacked pass and links the report in saw task 
   const report = saved(dir, "code_review.md", PASS);
   expect(run(["task", "record", "code_review", "pass", "--report", report, "--note", "2 nits"], dir)).toBe(0);
   expect(taskReport(dir, config(dir), currentTask(dir)!)).toContain("`code_review` (2 nits; report: `.saw/reviews/code_review.md`)");
-});
-
-test("review_session records are signed: a hand-written or edited record doesn't count", async () => {
-  const { appendFileSync, readFileSync } = await import("node:fs");
-  const { reviewKeyPath, readReviews } = await import("../src/review-session");
-  const dir = project("review_session");
-  const c = config(dir);
-  const task = startTask(dir, "standard", "feature");
-  // Forged: a line with how "ran" written straight into reviews.jsonl.
-  const forged = { at: new Date().toISOString(), unit: "x", kind: "feature", mode: "both", findings: 0, report: saved(dir, "x.md", PASS), verdict: "pass", how: "ran", sig: "00".repeat(32) };
-  appendFileSync(join(dir, ".saw", "reviews.jsonl"), JSON.stringify(forged) + "\n");
-  expect(reviewEvidence(dir, c, task, "code_review", "pass").problem).toContain("no review report");
-  // Real: saw signs it with ~/.saw/review-key (created on first use).
-  recordReview(dir, "feature", "y", "both", PASS, new Date(), "ran");
-  expect(readFileSync(reviewKeyPath(), "utf8").trim()).toMatch(/^[0-9a-f]{64}$/);
-  expect(readReviews(dir).pop()?.sig).toMatch(/^[0-9a-f]{64}$/);
-  expect(reviewEvidence(dir, c, task, "code_review", "pass").report).toBe(".saw/reviews/y.md");
-  // Editing the signed report afterwards breaks the signature.
-  writeFileSync(join(dir, ".saw", "reviews", "y.md"), "verdict: pass\n");
-  expect(reviewEvidence(dir, c, task, "code_review", "pass").problem).toContain("no review report");
 });
 
 test("guard denies any tool call that names the review key or globs in ~/.saw", async () => {

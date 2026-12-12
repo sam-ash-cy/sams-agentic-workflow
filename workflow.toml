@@ -8,10 +8,6 @@ test = "bun run test"
 
 [verify]
 allow_unconfigured = ["format", "lint", "typecheck", "e2e", "dep_audit"]
-# Only reviewer subagents' signed verdicts count (ADR 0002); review_session is deprecated.
+# Only reviewer subagents' signed verdicts count (ADR 0002).
 require_review_evidence = "signed"
-
-[review_session]
-# Dogfood: a review session on standard-and-above tasks, and verify wants its evidence.
-enabled = true
 

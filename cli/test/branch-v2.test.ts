@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { branchNameGuard, branchPattern, branchSettings, detectBase, type Git } from "../src/branch";
 import { baseBranch, flatten, resolve } from "../src/config";
 import { DEFAULTS } from "../src/defaults";
-import { itemBranch } from "../src/autopilot";
 
 let saved: string | undefined;
 beforeEach(() => {
@@ -103,7 +102,3 @@ test("assisted leaves branch names to the v1 rules", () => {
   expect(branchNameGuard(config, "git switch -c claude/x", process.cwd(), () => "main")).toBeUndefined();
 });
 
-test("autopilot names item branches <type>/<slug> under auto", () => {
-  expect(itemBranch(cfg().config, { status: "approved", slug: "Login_Page", text: "" })).toBe("feat/login-page");
-  expect(itemBranch(cfg('automation = "assisted"').config, { status: "approved", slug: "login", text: "" })).toBe("autopilot/login");
-});

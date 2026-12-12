@@ -54,7 +54,8 @@ sh ~/sams-agentic-workflow/bootstrap.sh
 To see what it would change first, add `-DryRun` (Windows) or `--dry-run`.
 
 It installs, in `~/.claude`:
-- the Claude Code plugin, plus its two companions (`mattpocock-skills`, `engineering`) and the `dashboard-pane` mod
+- the Claude Code plugin, plus its companion `mattpocock-skills` and the `prompt-band`, `dashboard-pane` and `workflow-pane` mods
+- Trail (`trail`), after asking once
 - the workflow rules: `saw-workflow.md`, imported from your `CLAUDE.md`
 - `settings.json`, only if you have none
 
@@ -126,7 +127,6 @@ Run each with `--dry-run` first to see what will change.
 claude plugin marketplace add https://github.com/sam-ash-cy/sams-agentic-workflow.git --scope project
 claude plugin install sams-agentic-workflow@sams-agentic-workflow --scope project
 claude plugin install mattpocock-skills@sams-agentic-workflow --scope project
-claude plugin install engineering@sams-agentic-workflow --scope project
 ```
 
 Each developer still needs step 1 (`saw` on their PATH) for the hooks to run.

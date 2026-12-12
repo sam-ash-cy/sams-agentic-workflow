@@ -21,19 +21,24 @@ test("enforcement = custom leaves each mode to its own key", () => {
   expect(r.sources["tokens.mode"]).toBe("global");
 });
 
-test("enforcement = strict forces the six modes hard, and says the preset set them", () => {
+// Plan 15 Part I: the preset fills only a mode no layer chose; a mode you set stays yours.
+test("enforcement = strict forces the unset modes hard, and says the preset set them", () => {
   const r = layers('enforcement = "strict"\n[tokens]\nmode = "soft"');
   const flat = flatten(r.config);
-  for (const key of ENFORCED_MODES) {
+  expect(flat["tokens.mode"]).toBe("soft");
+  expect(r.sources["tokens.mode"]).toBe("global");
+  for (const key of ENFORCED_MODES.filter((k) => k !== "tokens.mode")) {
     expect(flat[key]).toBe("hard");
     expect(r.sources[key]).toBe("enforcement=strict");
   }
 });
 
-test("enforcement = relaxed forces the six modes soft from your own layers", () => {
+test("enforcement = relaxed forces the unset modes soft, and leaves a mode you set", () => {
   const r = layers("", "", 'enforcement = "relaxed"\n[verify]\nmode = "hard"');
   const flat = flatten(r.config);
-  for (const key of ENFORCED_MODES) {
+  expect(flat["verify.mode"]).toBe("hard");
+  expect(r.sources["verify.mode"]).toBe("local");
+  for (const key of ENFORCED_MODES.filter((k) => k !== "verify.mode")) {
     expect(flat[key]).toBe("soft");
     expect(r.sources[key]).toBe("enforcement=relaxed");
   }

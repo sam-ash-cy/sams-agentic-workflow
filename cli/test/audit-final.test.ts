@@ -7,7 +7,6 @@ import { join } from "node:path";
 import { resolve } from "../src/config";
 import type { Table } from "../src/defaults";
 import { guardCommand, guardEdit } from "../src/guard";
-import { reviewArgv, reviewBrief, writeChange } from "../src/review-session";
 import { runCheck } from "../src/run";
 
 function layers(project: string, local = ""): { dir: string; config: Table; warnings: string[] } {
@@ -98,16 +97,6 @@ test("output.full_logs can't point outside the project", () => {
   const { dir } = layers("");
   const c = layers('[checks]\nt = "echo hi"\n[output]\nfull_logs = "../outside"\n').config;
   expect(() => runCheck(dir, c, "t")).toThrow("inside the project");
-});
-
-test("the review sub-session has no shell; it reads a precomputed change file", () => {
-  expect(reviewArgv()).toContain("Read,Grep,Glob");
-  expect(reviewArgv().join(" ")).not.toContain("git diff");
-  const { dir, config } = layers('[review_session]\nenabled = true\n');
-  Bun.spawnSync(["git", "init", "-q"], { cwd: dir });
-  const file = writeChange(dir, config, "p1");
-  expect(readFileSync(join(dir, file), "utf8")).toContain("## git status --short");
-  expect(reviewBrief(dir, config, "phase", "p1", "complex", file)).toContain(`the change in ${file}`);
 });
 
 test("saw config set keeps the file's comments and layout", async () => {

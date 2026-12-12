@@ -7,7 +7,6 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { adoption } from "./adoption";
-import { readRuns } from "./autopilot";
 import { statsHtml } from "./dashboard";
 import { DEFAULTS, DESCRIPTIONS, ENUMS, type Table, type Value } from "./defaults";
 import { flatten, guarded, inside, layerPaths, layerValues, loosens, resolve, writeSetting, type LayerPaths } from "./config";
@@ -173,7 +172,7 @@ export function statsFor(ctx: DashboardCtx, t: Target): string {
   const d = config.dashboard as { panels: string[]; events_limit: number };
   const proposalsDir = inside(t.path, (config.retro as { proposals_dir: string }).proposals_dir);
   const metrics = readMetrics(t.path);
-  return statsHtml(metrics, d.panels, proposalsDir ? readProposals(proposalsDir) : [], readRuns(t.path), readEvents(t.path, d.events_limit), adoption(readEvents(t.path), metrics));
+  return statsHtml(metrics, d.panels, proposalsDir ? readProposals(proposalsDir) : [], readEvents(t.path, d.events_limit), adoption(readEvents(t.path), metrics));
 }
 
 const SCOPES: Scope[] = ["global", "project", "local"];

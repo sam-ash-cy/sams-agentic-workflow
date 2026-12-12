@@ -6,14 +6,23 @@
       "Bash(git status:*)",
       "Bash(git diff:*)",
       "Bash(git log:*)",
-      "Bash(saw:*)",
+      "Bash(saw task status:*)",
+      "Bash(saw run:*)",
+      "Bash(saw config get:*)",
+      "Bash(saw doctor:*)",
       "Bash(trail:*)"
     ],
     "ask": [
       "Bash(git commit:*)",
       "Bash(gh pr create:*)",
       "Bash(bun add:*)",
-      "Bash(npm install:*)"
+      "Bash(npm install:*)",
+      "Bash(saw task waive:*)",
+      "Bash(saw task reopen:*)",
+      "Bash(saw task adopt:*)",
+      "Bash(saw task stop-reviews:*)",
+      "Bash(saw context continue:*)",
+      "Bash(saw adr unlock:*)"
     ],
     "deny": [
       "Bash(rm -rf:*)",

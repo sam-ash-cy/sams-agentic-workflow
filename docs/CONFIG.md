@@ -26,6 +26,7 @@ Every setting, its default and what it does. To change one: `saw config set <key
 | `features.retro` | `true` | `saw retro`. |
 | `features.branch_guard` | `true` | Never work on `branch.base`: `saw task start` creates `<type>/<slug>` off `origin/<branch.base>` (or a worktree), and saw guard denies commits there and edits during a non-trivial task. |
 | `branch.base` | `"main"` | The branch to branch off (global or project layer). |
+| `branch.protected` | `["<default>", "release/*"]` | Branches changed only through a PR (glob patterns; `<default>` is `branch.base`). saw guard denies a commit, merge, cherry-pick or rebase there and any push that lands on one (`HEAD:release/x`, `a:main`, `--all`), and says to cut a `<type>/<kebab>` branch and open a PR. `saw branch allow <branch>` lets one change through (you approve it). `[]` in your own layer turns it off. **G** (a committed `workflow.toml` can only add branches) |
 | `branch.mode` | `"auto"` | `branch`, `worktree`, or `auto` (a worktree for complex and critical tasks when `features.worktrees` is on, a branch otherwise). |
 | `features.advisor` | `true` | Turns on Claude Code's built-in advisor (`saw sync` writes `advisorModel`); standard-or-higher tasks owe an `advisor` check (`saw task record advisor pass`) before the PR. |
 | `advisor.model` | `"claude-opus-5-5"` | The model the advisor asks (global or project layer), e.g. `claude-fable-5-2` for critical work. |
@@ -55,7 +56,7 @@ Every setting, its default and what it does. To change one: `saw config set <key
 | `routing.trivial_max_files` | `3` | The tier floor: a task is at least `standard` once more files than this changed since it started. |
 | `routing.trivial_max_lines` | `60` | Likewise for changed lines (added plus removed, new files counted). |
 | `routing.critical_paths` | auth, secrets, migrations, `infra/`, `*.tf`, `.github/workflows/` globs | A changed path matching one makes the floor `critical`. Below the floor, the Stop gate and (verify.mode hard) the commit guard block until `saw task retier <tier>`. |
-| `enforcement` | `"custom"` | Top-level preset for the six enforcement modes. `strict`: `routing.mode`, `verify.mode`, `tdd.mode`, `tokens.mode`, `style.mode` and `sessions.mode` all `hard`; `relaxed`: all `soft`; `custom`: each key decides. The preset wins over the keys, and `saw config show --resolved` lists them with source `enforcement=<preset>`. **G** (a committed `workflow.toml` can go `strict`, never `relaxed`) |
+| `enforcement` | `"custom"` | Top-level preset for the five enforcement modes (`routing.mode`, `verify.mode`, `tdd.mode`, `tokens.mode`, `style.mode`). `strict` sets each one no layer set to `hard`, `relaxed` to `soft`, `custom` leaves them alone; a mode you set in any layer stays yours. `saw config show --resolved` lists the filled ones with source `enforcement=<preset>`. **G** (a committed `workflow.toml` can go `strict`, never `relaxed`) |
 | `routing.auto` | `"open"` | **`start` under `automation = "auto"`.** With no task open in a saw project, the UserPromptSubmit hook classifies the prompt by fixed keyword and path rules (`RULES` in `cli/src/auto-route.ts`, no model call or network) into a tier and playbook; questions and other non-change prompts classify as none. `suggest`: the router nudge adds the proposed `saw task start` line. `open`: saw opens that task flagged provisional, and `verify.mode = "hard"` holds commits until `saw task retier <tier>` or `saw task start` confirms it; with `routing.mode = "soft"`, an edit made with no task open also opens a provisional standard / feature task, so the Stop gate doesn't block for untasked edits; under soft routing the Stop gate doesn't block a provisional task either (its status still shows, and `verify.mode = "hard"` still holds commits). `off`: neither. |
 | `routing.mode` | `"soft"` | **`hard` under `automation = "auto"`.** `hard` (needs `features.verify_hook`, a project with `workflow.toml`): an Edit/Write/MultiEdit/NotebookEdit of a file in the repo, or a write-shaped Bash command, with no task open opens a provisional standard / feature task and goes through, instead of being denied; the agent confirms or changes it with `saw task retier`, and commits stay held until it does. `.saw/`, `.claude/`, the repo's own top-level `plans/*.md` and paths outside the repo are exempt. `soft`: the router nudge and the Stop block only. Working-tree changes made without an edit tool (`sed -i`, redirects) are caught by the Stop block in both modes. |
 | `autonomy.level` | `"propose"` | `suggest` (never acts), `propose` (asks before outward-facing actions), `act`. **G** |
@@ -102,6 +103,7 @@ effort = "high"
 | `context.window_tokens` | `200000` | Context window size for the nudges. |
 | `context.suggest_compact_at` | `[0.5, 0.7]` | Shares of the window that suggest `/compact`. |
 | `context.handoff_at` | `0.85` | Share that suggests a handoff. |
+| `context.force_at` | `0` | **`0.9` under `automation = "auto"`.** Share of the window at which saw holds edits and shell work until `/compact`, `/clear` or `saw context continue` (yours to run). `0` is off; lower is stricter. **G** |
 | `context.autocompact` | `"inherit"` | Claude Code's own auto-compact, written by `saw sync`: `inherit` leaves `autoCompactEnabled` alone, `on`/`off` set it. Global layer: `saw sync --scope global` writes `~/.claude/settings.json`; else `.claude/settings.local.json`. |
 | `context.autocompact_window` | `0` | Tokens (100000-1000000) for `autoCompactWindow`; `0` leaves it alone. |
 | `output.quiet` | `true` | Passing checks print nothing; failures print their tail. |
@@ -111,7 +113,7 @@ effort = "high"
 | `style.tone` | `"normal"` | `normal`, `structured`, `detailed`, `verbose`. |
 | `style.max_words` | `250` | Prose word cap (code blocks don't count). |
 | `style.by_tier.<tier>` | `80` / `0` / `0` / `600` | Cap per tier; `0` uses `max_words`. |
-| `style.mode` | `"soft"` | **`hard` under `automation = "auto"`.** `soft` warns; `hard` asks for a rewrite. |
+| `style.mode` | `"soft"` | Never blocks a reply or shows you a warning. `soft`: a reply over the cap adds one line of context on the next turn ("last reply ran 125/80 words"), then clears. `hard`: also restates the cap every turn. `off`: no check. `saw migrate` rewrites a v1 `hard` to `soft`. |
 
 ## `[checks]`, `[verify]`
 
@@ -122,44 +124,36 @@ effort = "high"
 | `verify.<tier>.extends` | complex: `standard`; critical: `complex` | Inherit another tier's checks. |
 | `verify.mode` | `"soft"` | **`hard` under `automation = "auto"`.** `hard` (needs `features.verify_hook`, a saw project with an open task): saw guard denies `git commit`, `git push` and `gh pr create` until the task is `Verified` and not below its tier floor, naming the failed and not-run checks. `soft`: only the Stop gate. With no task open, the same commands are denied while the working tree has changes (staged or not, untracked included) that the last `Verified` task close didn't record; a clean tree, or one matching that record, goes to the other rules, so closing a task unverified with `saw task end --reason` no longer lifts the hold. **G** (a committed `workflow.toml` can go hard, never soft) |
 | `verify.allow_unconfigured` | `[]` | Required mechanical checks that may have no `checks.<name>` command without blocking `Verified` (shown as skipped). Any other required check with no command makes the task `Not verified` ("not configured"). `saw config set verify.*` from the agent asks you first. |
-| `verify.require_review_evidence` | `"off"` | **`signed` under `automation = "auto"`.** `off`; `agent` (a reviewer report via `--report`, or a review session); `review_session` (only a signed `saw review-session run`); `signed` (only a reviewer subagent's signed verdict; the `automation = "auto"` default, see [below](#automation-v2-defaults)). **G** |
+| `verify.require_review_evidence` | `"off"` | **`signed` under `automation = "auto"`.** `off`; `agent` (a reviewer report via `--report`); `signed` (only a reviewer subagent's signed verdict; the `automation = "auto"` default, see [below](#automation-v2-defaults)). **G** |
 | `verify.low_risk.paths` | Markdown and doc files (`**/*.md`, `**/*.mdx`, `**/*.rst`, `**/*.adoc`, and `.txt` and image files under `docs/`) | Low-risk lane: a diff touching only these (and nothing excluded, sensitive or critical) owes `verify.low_risk.run` instead of its tier's checks. `[]` turns the lane off. **G** (a committed `workflow.toml` can only narrow it) |
 | `verify.low_risk.exclude` | skills, agents, hooks, prompts, playbooks, rules, roles, templates, mods, CI, `.claude/`, `CLAUDE*.md`, `AGENTS*.md`, `SKILL.md`, `docs/COMMANDS.md`, `docs/about-me.md` | Never low risk, even when they match `paths`: files that change behaviour. |
 | `verify.low_risk.run` | `[]` | Checks a low-risk diff still owes (for example a link check). |
 | `verify.low_risk.trivial_max_lines` | `0` | A trivial-tier diff of at most this many changed lines, with no sensitive or data path, is low risk too. `0` = off. |
 
-## `[sessions]`, `[review_session]` (deprecated), `[audit]`
+## `[review]`, `[pr]`, `[orchestrator]`, `[audit]`
 
 | Key | Default | Purpose |
 |---|---|---|
-| `sessions.new_per` | `["phase","stage","feature"]` | Unit kinds that get their own session; `[]` = off. |
-| `sessions.mode` | `"soft"` | **`hard` under `automation = "auto"`.** `soft` warns; `hard` blocks until a handoff is written. |
-| `review_session.enabled` | `false` | *Deprecated* (use the signed reviewer subagents). Independent review before a unit's PR. |
-| `review_session.when` | `["feature","phase","stage"]` | Unit kinds reviewed. |
-| `review_session.mode` | `"both"` | `grill`, `audit` or `both`. |
-| `review_session.budget_by_tier.<tier>` | `0` / `40000` / `80000` / `150000` | Reviewer token budget; `0` skips the tier. |
+| `review.auto` | `true` | Start the reviews on their own when an implementor reports done. |
+| `review.max_turns` | `40` | Turns each saw agent may take before Claude Code stops it (`maxTurns` in `agents/*.md`, kept in step at session start). `0` keeps each file's own value. |
+| `pr.open` | `"ask"` | Opening a PR: `ask` first, or `auto`. **G** (a committed `workflow.toml` can only make it `ask`) |
+| `pr.mode` | `"draft"` | Open a PR as a `draft` or `ready` for review. |
+| `pr.autofix` | `false` | Let Claude Code's Auto-fix push fixes to the PR. **G** |
+| `pr.required` | `true` | Commits on an unprotected branch that no PR covers: the Stop gate nudges "open a PR (pr.mode)" (at most twice a task, once per commit) and `saw task status` shows the line. **G** (a committed `workflow.toml` can only turn it on) |
+| `pr.after_merge` | `"ask"` | A `git commit` or `git push` on a branch whose PR was merged or closed: `ask`, `deny` or `off`. The guard reads the PR state with `gh pr view` (cached in `.saw/pr-state.json` for 5 minutes, looked up afresh after a push) and points at `saw branch fresh <type>/<kebab>`. SessionStart and UserPromptSubmit say it once per session, and suggest `gh pr edit --base` for a stacked PR whose base merged. Without `gh`, or offline, the check is skipped with a note. **G** (a committed `workflow.toml` can go to `deny`, never `off`) |
+| `orchestrator.require_plan_mode` | `true` | The orchestrator plans in plan mode first. **G** |
+| `orchestrator.review_docs_first` | `true` | The orchestrator has the docs reviewed before any code. **G** |
+| `orchestrator.max_usd` | `15` | Hard budget for one orchestrated batch, in dollars; lower is stricter, `0` is no cap. **G** |
 | `audit.auditors` | `["appsec-review","dependency-audit-rules","web-quality-audit"]` | Skills to run; third-party ones must be pinned in `deps.lock.toml`. |
 | `audit.triggers` | `["critical","hardening","audit"]` | Tiers or playbooks that trigger them. |
 | `audit.token_budget` | `100000` | Budget per audit. |
-
-## `[autopilot]`
-
-| Key | Default | Purpose |
-|---|---|---|
-| `autopilot.enabled` | `false` | Opt in. Set in local. |
-| `autopilot.queue` | `"docs/plans/queue.md"` | The queue file. |
-| `autopilot.per_item_usd` | `5` | Cap per item. |
-| `autopilot.max_total_usd` | `30` | Cap per run. |
-| `autopilot.max_failures` | `2` | Consecutive failures before it stops. |
-| `autopilot.max_wait` | `"6h"` | Longest wait on a usage limit. |
-| `autopilot.resume_on_limit` | `true` | Resume the same session after a limit. |
-| `autopilot.auto_approve_tiers` | `[]` | `[proposed]` items whose `tier:` is listed run as approved. Allowed: `trivial`, `standard`; `complex` and `critical` are ignored with a warning. An item without a tier is never auto-approved, and only an item already committed as `[proposed]` on the base branch (with the tier it has there) counts, so a session can't queue and run its own work. |
 
 ## `[plan]`
 
 | Key | Default | Purpose |
 |---|---|---|
 | `plan.max_usd` | `3` | Cap for the `saw plan` session, in dollars. |
+| `plan.queue` | `"docs/plans/queue.md"` | File `saw plan` writes its `[proposed]` queue items to (was `autopilot.queue`). |
 
 ## `[knowledge]`, `[release]`, `[agents]`, `[logging]`, `[dashboard]`
 
@@ -172,7 +166,7 @@ effort = "high"
 | `agents.enabled` | `["claude"]` | Agents checked by `saw agents check`: `claude`, `codex`, `cursor`, `gemini`. |
 | `logging.enabled` | `true` | Event log in `.saw/events.jsonl`. |
 | `logging.level` | `"info"` | `debug`, `info`, `warn`. |
-| `dashboard.panels` | all nine | `outcomes`, `first_pass_rate`, `findings_by_category`, `rework`, `cost_per_task`, `promotion_effect`, `adoption`, `events`, `autopilot`. |
+| `dashboard.panels` | all eight | `outcomes`, `first_pass_rate`, `findings_by_category`, `rework`, `cost_per_task`, `promotion_effect`, `adoption`, `events`. |
 | `dashboard.port` | `4173` | `--serve` port on 127.0.0.1. |
 | `dashboard.events_limit` | `50` | Events shown in the timeline. |
 | `dashboard.output` | `".saw/dashboard.html"` | Static page path. |
@@ -186,7 +180,7 @@ effort = "high"
 | `repo.merge.squash` / `merge_commit` / `rebase` | `true` / `false` / `false` | Allowed merge methods. |
 | `repo.merge.delete_branch_on_merge` | `true` | |
 | `repo.merge.auto_merge` | `false` | |
-| `repo.protect.branch` | `"main"` | Protected branch, also the base for autopilot. |
+| `repo.protect.branch` | `"main"` | Protected branch. |
 | `repo.protect.require_pr` | `true` | |
 | `repo.protect.required_approvals` | `1` | |
 | `repo.protect.required_checks` | `[]` | Status checks required before merge. |
@@ -209,7 +203,9 @@ effort = "high"
 | `safety.destructive_approval` | `true` | Ask before destructive commands. **G** |
 | `safety.deploy_approval` | `true` | Ask before deploys. **G** |
 | `safety.no_secrets` | `true` | No reading `.env` files into the session (`.env.example` is fine). **G** |
-| `safety.deny` | `["rm -rf","git push --force","git push -f","curl \| sh"]` | Denied commands; spellings are normalised. Project entries are added. **G** |
+| `safety.deny` | `["rm -rf","git push --force","git push -f","curl \| sh"]` | Denied commands; spellings are normalised. Project entries are added. The `rm -rf` entry is judged by `safety.rm_rf` instead. **G** |
+| `safety.rm_rf` | `"target"` | Recursive deletes (`rm -rf`, `Remove-Item -Recurse`, `rd /s`, `rmdir /s`). `target`: denied for a root, home, the repo root or above, `.git`, the saw home, a bare `*` or `.*`, an unresolvable variable or anything outside the repo; allowed for untracked or gitignored paths, the temp dir and the repo's own worktrees; asks for tracked paths. `ask`: everything not denied asks. `deny`: every one is denied. The deny names the resolved path. **G** (a committed `workflow.toml` can only tighten it) |
+| `safety.redact` | `true` | Deny hardcoded secrets in edits, and hide secrets in MCP tool output behind placeholders (replaces the `secrets-redactor` mod). **G** |
 
 ## Automation (v2 defaults)
 
@@ -223,13 +219,15 @@ effort = "high"
 | `branch.enforce_names` | `true` | `false` | Guard denies creating or pushing a branch whose name isn't `<type>/<description>`. The default branch (`main`, `master`, a literal `branch.base`) is exempt. |
 | `branch.base`, `repo.protect.branch` | `"auto"` | `"main"` | `auto`: `gh repo view`, then `origin/HEAD`, then `main`, then `master`; cached in `.saw/base.json` for a day. |
 | `branch.fast_forward` | `true` | `false` | Fetch and fast-forward at task start when the tree is clean; never rebases. |
-| `trail.mode` | `"hard"` | `"soft"` | `hard`: raw grep, rg, cat, `sed -n` and head on source are denied until a trail call has run in the task. |
+| `routing.mode`, `tdd.mode`, `trail.mode`, `tokens.mode`, `style.mode` | `"soft"` | `"soft"` | Nudges only (plan 15 Part I). Set one `hard` in your own layer to enforce it; `trail.mode = "hard"` denies raw grep, rg, cat, `sed -n` and head on source until a trail call has run in the task. |
+| `verify.mode` | `"hard"` | `"soft"` | No commit, push or PR until the task is Verified. The one mode `auto` makes hard. |
+| `context.suggest_compact_at`, `context.force_at` | `[0.7]`, `0.9` | `[0.5, 0.7]`, `0` | Suggest `/compact` at 70% of the window; hold edits at 90% until you compact or run `saw context continue`. |
 | `verify.require_review_evidence` | `"signed"` | `"off"` | `signed`: only a reviewer subagent's verdict, signed by the SubagentStop hook (`.saw/signed-reviews.jsonl`, HMAC with the machine's review key), passes a review check, and only for the tree it reviewed (the git tree of HEAD plus every change, so committing the reviewed change keeps it valid and any later edit makes it stale); the main session's `saw task record code_review` is refused. **G** |
 | `verify.max_review_rounds` | `2` | `0` (no cap) | Signed verdicts a reviewer may give on one task without a pass. A hard stop: at the cap the guard denies launching that reviewer again and denies commit and push, a later verdict isn't recorded, and the agent asks you one question. You decide, in your own terminal: another round (`saw task reopen <check>`) or accept it (`saw task waive <check>`). Only you can reopen or waive. Set your own cap with `saw config set verify.max_review_rounds <n>` in `~/.saw/config.toml` or `workflow.local.toml`; a committed `workflow.toml` can raise it or turn it off (`0`), never lower it. |
 | `verify.stop_block_cap` | `3` | `0` | Stop blocks in a row before Claude Code lets the agent stop; `saw sync` writes `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` (0 leaves Claude Code's default, and a value you set by hand is kept). |
 | `autonomy.actions.commit`, `autonomy.actions.push`, `safety.push` | `"allow"` | v1 levels | Commit and push without asking, only to a convention-named branch that isn't the base; force, `+refspec` and `--mirror` are denied, tags and branch deletes ask. `saw sync` writes the Claude Code rules: allow `git commit`/`git push`, ask `gh pr create`, deny force-push, merge and publish (tracked in `.saw/permission-rules.json`). **G** |
 | `models.roles.implementer.<tier>`, `models.roles.reviewer.<tier>`, `models.roles.second_opinion.critical` | mid/mid/strong/strong; strong for every reviewer; mid | v1 roles | D28 pairing: the stronger model goes where mistakes cost most. |
-| `budgets.task.<tier>`, `budgets.daily_usd`, `budgets.max_turns` | 1/5/15/30, 50, 200 | 0 (no cap) | Caps for headless runs (autopilot passes `--max-turns` and the per-item cap). |
+| `budgets.task.<tier>`, `budgets.daily_usd`, `budgets.max_turns` | 1/5/15/30, 50, 200 | 0 (no cap) | Caps for headless runs. |
 | `features.insights` | `true` | same | Sets `features.retro`, `features.metrics` and `features.audit`. |
 | `features.context` | `true` | same | Sets `features.style_hook`, `features.compact_nudge` and `features.budgets`. |
 | `features.recommend` | `true` | same | Also sets `features.skill_finder`. |
@@ -245,11 +243,11 @@ Commands added with it:
 | `saw task start ... --port-from <repo>` | Names the source repo the work ports from; adds `port-reviewer` to the reviewers. |
 | `saw doctor` (plugin version) | Warns when the installed plugin snapshot differs from its marketplace source or from this `saw`, with the fix: `claude plugin marketplace update sams-agentic-workflow`, then `claude plugin update`, then restart. Session start says the same once. |
 | `saw doctor --fix [--untrack]` | `--fix` repairs `.gitignore`; with `--untrack` (ask the user first) it also runs `git rm -r --cached .saw`. |
-| `saw migrate [--dry-run] [--global]` | Rewrites merged settings in `workflow.toml` and `workflow.local.toml` (`--global`: `~/.saw/config.toml` too): agreeing `retro`/`metrics`/`audit` become `features.insights`, `style_hook`/`compact_nudge`/`budgets` become `features.context`, `skill_finder` folds into `features.recommend`, and `grilling`/`task_skills`/`docs_step` become `pipeline.stages`. Groups that disagree are kept and named. Deprecated settings (`features.implementer`, `review_session.enabled`, `verify.require_review_evidence = "review_session"`) are named, not rewritten. Comments survive. |
+| `saw migrate [--dry-run] [--global]` | Rewrites merged settings in `workflow.toml` and `workflow.local.toml` (`--global`: `~/.saw/config.toml` too): agreeing `retro`/`metrics`/`audit` become `features.insights`, `style_hook`/`compact_nudge`/`budgets` become `features.context`, `skill_finder` folds into `features.recommend`, and `grilling`/`task_skills`/`docs_step` become `pipeline.stages`. Groups that disagree are kept and named. Removed settings are rewritten: `[review_session]`, `[sessions]` and `[autopilot]` go (`autopilot.queue` becomes `plan.queue`, `require_review_evidence = "review_session"` becomes `signed`). `--global` also disables the plugins folded into saw (guardrail-hook, pre-pr-gate, context-guard, secrets-redactor) and the dropped ones (trail-nudge, context-saver, render) in `~/.claude/settings.json`, and carries their settings across. Each file is backed up to `<file>.bak-<time>` first. Deprecated settings (`features.implementer`) are named, not rewritten. Comments survive. |
 
 Reviewer agents (`agents/`): `code-reviewer`, `security-reviewer` (OWASP Top 10:2025, plus ASI01–05 when prompts, tools or agents change), `scope-reviewer`, `data-reviewer` and `port-reviewer`. Each is read-only (Read, Grep, Glob, Bash for tests; Edit and Write disallowed), runs the relevant tests, and ends with a JSON verdict `{verdict, findings:[{severity, confidence, file, line, evidence}]}`; findings under 80 confidence are dropped.
 
-Deprecated (they still run and print a notice; to be removed in a later release): `saw split` and `saw review-session`, `[review_session]`, and the implementer agent.
+Removed in 2.0 (plan 15 stage 1): `saw split`, `saw autopilot`, `saw review-session`, `[review_session]`, `[sessions]` and `[autopilot]`. Deprecated (they print a notice): `saw next`, `saw plan`, `saw start`, `saw roadmap` and the implementer agent.
 
 Environment variables: `SAW_HOME` (moves `~/.saw`), `SAW_NO_PLUGIN` (skip plugin steps in bootstrap and doctor), `CLAUDE_CONFIG_DIR` (where bootstrap writes instead of `~/.claude`).
 

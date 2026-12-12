@@ -81,5 +81,5 @@ For each doc saw docs status lists as blank, or that the recent changes affect:
 - docs/explanation/: how the main parts fit together and why
 - docs/how-to/: tasks from the README and package scripts (build, test, release)
 - docs/decisions/: one ADR per settled choice evident in the code, marked "status: inferred"
-Use engineering:documentation. Write only what the code shows; leave a section out rather than guess.
+Write only what the code shows; leave a section out rather than guess.
 Show the diff and wait for approval before writing.`;

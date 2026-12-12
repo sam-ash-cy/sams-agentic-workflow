@@ -5,7 +5,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { claudeArgv, type Session } from "./autopilot";
+import { claudeArgv, type Session } from "./headless";
 import type { Table } from "./defaults";
 
 // Read in one step rather than existsSync-then-read, so the file can't change between the check and the use (CodeQL js/file-system-race).
@@ -188,7 +188,7 @@ export function maxUsd(config: Table): number {
 }
 
 export function plan(cwd: string, config: Table, goal: string, queuePath: string, deps: PlanDeps, opts: { dryRun?: boolean; base?: string } = {}): number {
-  const queue = (config.autopilot as Table).queue as string;
+  const queue = (config.plan as Table).queue as string;
   let cap: number, brief: string, argv: string[];
   try {
     cap = maxUsd(config);

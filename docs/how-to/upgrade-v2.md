@@ -54,7 +54,7 @@ saw migrate --dry-run
 saw migrate               # add --global to also rewrite ~/.saw/config.toml
 ```
 
-`saw migrate` folds the old per-feature toggles into the merged groups (`features.insights`, `features.context`, `features.recommend`, `pipeline.stages`). It names deprecated settings (`features.implementer`, `review_session.enabled`) without rewriting them; remove those yourself. Comments survive.
+`saw migrate` folds the old per-feature toggles into the merged groups (`features.insights`, `features.context`, `features.recommend`, `pipeline.stages`). It removes the tables 2.0 dropped (`[review_session]`, `[sessions]`, `[autopilot]`; `autopilot.queue` moves to `plan.queue`), rewrites `verify.require_review_evidence = "review_session"` to `"signed"` and `style.mode = "hard"` to `"soft"`, and names `features.implementer` as deprecated. It backs each file up first (`<file>.bak-<time>`). `--global` also turns off the mods 2.0 folded into the core or dropped, in `~/.claude/settings.json`. Comments survive.
 
 ## 4. Sync and check
 

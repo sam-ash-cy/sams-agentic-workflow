@@ -43,7 +43,7 @@ export const MOD_MARKETPLACE = "sams-agentic-workflow";
 
 // Mods the bootstrap installs for everyone; saw doctor treats a missing one as a problem.
 // The dashboard pane is the main way to change settings, so it ships by default.
-export const DEFAULT_MODS = ["dashboard-pane"];
+export const DEFAULT_MODS = ["prompt-band", "dashboard-pane", "workflow-pane"];
 
 export interface ModInfo {
   name: string;

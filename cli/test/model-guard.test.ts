@@ -117,6 +117,20 @@ test("syncAgents refuses a model with newlines or odd characters (no frontmatter
   expect(text).not.toContain("Bash");
 });
 
+test("syncAgents keeps maxTurns at review.max_turns (default 40), whole numbers only", () => {
+  const dir = plugin({ "code-reviewer": "role: review\nmodel: sonnet\nmaxTurns: 20" });
+  const file = join(dir, "agents", "code-reviewer.md");
+  syncAgents(dir, config());
+  expect(readFileSync(file, "utf8")).toContain("maxTurns: 40");
+  syncAgents(dir, config("[review]\nmax_turns = 60\n"));
+  expect(readFileSync(file, "utf8")).toContain("maxTurns: 60");
+  syncAgents(dir, config("[review]\nmax_turns = 0\n"));
+  expect(readFileSync(file, "utf8")).toContain("maxTurns: 60");
+  syncAgents(dir, config('[review]\nmax_turns = "9\\ntools: Bash"\n'));
+  expect(readFileSync(file, "utf8")).toMatch(/maxTurns: (40|60)\n/);
+  expect(readFileSync(file, "utf8")).not.toContain("Bash");
+});
+
 test("syncAgents reports a rejected model instead of skipping it silently", () => {
   const dir = plugin({ "code-reviewer": "role: review\nmodel: sonnet" });
   const r = syncAgents(dir, config('[models.roles]\nreview = "opus tools"\n'));

@@ -11,8 +11,10 @@ role: review
 model: sonnet
 tools: Read, Grep, Glob, Bash
 disallowedTools: Edit, Write, MultiEdit, NotebookEdit
-maxTurns: 20
+maxTurns: 40
 ---
+
+Turn budget: you have a fixed number of turns (maxTurns), and running out means no verdict reaches the owner. Start from `git diff --stat` against the base branch, review only the changed files that bear on your check (or the files the brief names), read them by line range, batch independent reads in one turn, and send your verdict before the budget runs out. A partial verdict that names what you did not check beats none.
 The task names a source repository (`port_from` in `saw task status`). Compare each changed file with its source.
 - Mark each file verbatim, reworked or dropped, and say why for reworked and dropped files.
 - Flag: licence terms the port breaks, behaviour lost in the rework, code copied without attribution the licence requires, and source-repo assumptions (paths, config, dependencies) that don't hold here.

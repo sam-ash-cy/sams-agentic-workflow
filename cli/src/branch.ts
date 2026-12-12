@@ -96,7 +96,9 @@ export function resolvedBase(cwd: string, run: Git = git, gh: Gh = ghRun): strin
 const SWITCH_CREATE = /^(-c|-C|--create|--force-create|-b|-B|--orphan)$/;
 
 // branch.enforce_names: a new branch (switch -c, checkout -b, branch <name>, branch -m,
-// worktree add -b) and a push destination must match branch.types.
+// worktree add -b), a push destination and the branch a commit lands on must match
+// branch.types (plan 15: folded from the guardrail-hook mod, so an auto-generated name
+// such as claude/nice-hodgkin-31b3aa or worktree-x is renamed before the first commit).
 // Shell redirections (2>&1, >out.log, 2> err.log, <in) aren't git arguments: drop them,
 // and the file word after a bare operator, so they're never read as a branch name.
 function dropRedirects(words: string[]): string[] {
@@ -121,6 +123,11 @@ export function branchNameGuard(config: Table, command: string, cwd: string, cur
   const bad = (name: string): { decision: "deny"; reason: string } => ({
     decision: "deny",
     reason: `branch "${name}" doesn't follow <type>/<description> (types: ${branchTypes(config).join(", ")}; lowercase, digits, hyphens and dots), e.g. feat/${name.replace(/^[^/]*\//, "").toLowerCase().replace(/[^a-z0-9.]+/g, "-").replace(/^-+|-+$/g, "") || "my-change"}`,
+  });
+  const suggestion = (name: string): string => `feat/${name.replace(/^[^/]*\//, "").toLowerCase().replace(/[^a-z0-9.]+/g, "-").replace(/^-+|-+$/g, "") || "my-change"}`;
+  const badCurrent = (name: string): { decision: "deny"; reason: string } => ({
+    decision: "deny",
+    reason: `this checkout is on branch "${name}", which doesn't follow <type>/<description> (types: ${branchTypes(config).join(", ")}). Rename it before committing or pushing: git branch -m ${suggestion(name)}`,
   });
   for (const segment of command.split(/\s*(?:&&|\|\||;|\||\n)\s*/)) {
     const words = dropRedirects(segment.trim().replace(/^["']|["']$/g, "").split(/\s+/).map((w) => w.replace(/^["']|["']$/g, "")));
@@ -152,13 +159,26 @@ export function branchNameGuard(config: Table, command: string, cwd: string, cur
       for (const d of dests) {
         if (d.startsWith("refs/tags/") || /^v?\d+(\.\d+)*$/.test(d)) continue;
         const name = d === "HEAD" ? current(cwd) : d.replace(/^refs\/heads\//, "");
-        if (name && !re.test(name)) return bad(name);
+        if (name && !re.test(name)) return d === "HEAD" ? badCurrent(name) : bad(name);
       }
+      continue;
+    } else if (sub === "commit") {
+      const name = current(cwd);
+      if (name && !re.test(name)) return badCurrent(name);
       continue;
     }
     if (created && !re.test(created)) return bad(created);
   }
   return undefined;
+}
+
+// branch.enforce_names also denies AI attribution in a commit message (guardrail-hook).
+// Checked on the command as written: the quoted message is exactly where it sits.
+const ATTRIBUTION = /co-authored-by:\s*claude|generated with \[?claude|\u{1F916}\s*generated/iu;
+export function attributionGuard(config: Table, command: string): { decision: "deny"; reason: string } | undefined {
+  if (!((config.branch ?? {}) as { enforce_names?: boolean }).enforce_names) return undefined;
+  if (!/\bgit\b[^;&|\n]*\bcommit\b/.test(command) || !ATTRIBUTION.test(command)) return undefined;
+  return { decision: "deny", reason: "the commit message carries AI attribution (a Co-Authored-By: Claude trailer or a Generated with Claude line); drop it and commit again. override: branch.enforce_names (~/.saw/config.toml or workflow.local.toml)" };
 }
 
 // The branch still needs leaving: the base itself, or one a tool named.

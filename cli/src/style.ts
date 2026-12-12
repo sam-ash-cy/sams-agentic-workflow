@@ -1,8 +1,12 @@
 // Response style: the effective tone and word cap for this task, and
 // `saw style-check`, a Stop hook that counts the prose words in the last reply.
+// It never blocks a Stop and shows the user nothing: an overrun is saved in
+// .saw/style-overrun.json, and the next prompt's context hook (styleNudge) adds one line
+// for the agent, then clears it. hard mode restates the cap every turn as well.
 // Precedence for the cap: task override > style.by_tier[tier] > style.max_words.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Table } from "./defaults";
 import { currentTask, type Task } from "./task";
 
@@ -74,10 +78,13 @@ interface HookInput {
   last_assistant_message?: string;
 }
 
-// Returns the hook's JSON output, or undefined to say nothing.
+const overrunFile = (cwd: string): string => join(cwd, ".saw", "style-overrun.json");
+
+// The Stop hook: records an overrun for the next turn. Always undefined: nothing blocks,
+// nothing reaches the user.
 export function styleCheck(cwd: string, config: Table, input: HookInput): Record<string, unknown> | undefined {
   const features = (config.features ?? {}) as Record<string, boolean>;
-  if (!features.style_hook) return undefined;
+  if (!features.style_hook || ((config.style ?? {}) as { mode?: string }).mode === "off") return undefined;
   const reply = typeof input.last_assistant_message === "string"
     ? input.last_assistant_message
     : typeof input.transcript_path === "string" ? lastReply(input.transcript_path) : undefined;
@@ -85,10 +92,31 @@ export function styleCheck(cwd: string, config: Table, input: HookInput): Record
   const style = effectiveStyle(config, currentTask(cwd));
   const words = proseWords(reply);
   if (words <= style.maxWords) return undefined;
-  const over = `The last reply has ${words} words of prose; the cap is ${style.maxWords} (${style.tone} tone, code blocks don't count).`;
-  // Hard mode asks for one rewrite; a second stop in a row goes through so it can't loop.
-  if (style.mode === "hard" && !input.stop_hook_active) {
-    return { decision: "block", reason: `${over} Rewrite it within the cap: keep the verification label and any commands, cut restated context and narration.` };
+  try {
+    mkdirSync(join(cwd, ".saw"), { recursive: true });
+    writeFileSync(overrunFile(cwd), JSON.stringify({ words, cap: style.maxWords }) + "\n");
+  } catch {
+    // read-only checkout: no nudge next turn
   }
-  return { systemMessage: `saw: ${over}` };
+  return undefined;
+}
+
+// The UserPromptSubmit side: one line of context for the agent, used once.
+export function styleNudge(cwd: string, config: Table): Record<string, unknown> | undefined {
+  const features = (config.features ?? {}) as Record<string, boolean>;
+  const mode = ((config.style ?? {}) as { mode?: string }).mode;
+  if (!features.style_hook || mode === "off") return undefined;
+  const lines: string[] = [];
+  const file = overrunFile(cwd);
+  if (existsSync(file)) {
+    try {
+      const o = JSON.parse(readFileSync(file, "utf8")) as { words?: number; cap?: number };
+      if (typeof o.words === "number" && typeof o.cap === "number") lines.push(`last reply ran ${o.words}/${o.cap} words of prose; keep this one within the cap (code blocks don't count).`);
+    } catch {
+      // unreadable: drop it
+    }
+    rmSync(file, { force: true });
+  }
+  if (mode === "hard") lines.unshift(styleLine(effectiveStyle(config, currentTask(cwd))));
+  return lines.length ? { hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: `saw style: ${lines.join(" ")}` } } : undefined;
 }

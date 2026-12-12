@@ -125,6 +125,10 @@ export function syncAgents(pluginDir: string, config: Table, dryRun = false): Sy
     if (!effort) next = next.replace(/^effort:[^\r\n]*\r?\n/m, "");
     else if (/^effort:/m.test(next)) next = next.replace(/^effort:[^\r\n]*/m, `effort: ${effort}`);
     else next = next.replace(/^(model:[^\r\n]*)(\r?\n)/m, `$1$2effort: ${effort}$2`);
+    // review.max_turns rewrites an existing maxTurns: line, and only with a whole number,
+    // so config can't add frontmatter keys.
+    const turns = Number(((config.review ?? {}) as { max_turns?: unknown }).max_turns ?? 0);
+    if (Number.isInteger(turns) && turns > 0 && turns <= 500) next = next.replace(/^maxTurns:[^\r\n]*/m, `maxTurns: ${turns}`);
     const changed = next !== text;
     if (changed && !dryRun) writeFileSync(path, next);
     out.push({ name: file.replace(/\.md$/, ""), model, effort, changed });

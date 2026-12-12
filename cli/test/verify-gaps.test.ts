@@ -30,7 +30,8 @@ const config = (cwd: string, extra = ""): ReturnType<typeof resolve>["config"] =
   const outside = mkdtempSync(join(tmpdir(), "saw-gaps-layer-"));
   const none = join(outside, "none.toml");
   const local = join(outside, "extra.toml");
-  writeFileSync(local, extra);
+  // These repos commit on main: branch.protected is another guard's, tested in protected-branch.test.ts.
+  writeFileSync(local, `${extra}\n[branch]\nprotected = []\n`);
   return resolve(cwd, {}, { global: none, project: join(cwd, "workflow.toml"), local }).config;
 };
 

@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Table } from "./defaults";
 import { cycles, parsePlanItems, TIERS, type PlanItem } from "./plan";
-import { keyedDigest, sameDigest } from "./review-session";
+import { keyedDigest, sameDigest } from "./signing-key";
 import { ownerTerminal } from "./signed-review";
 import type { StackFacts } from "./start";
 

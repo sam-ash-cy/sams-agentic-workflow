@@ -92,11 +92,13 @@ test("saw migrate rewrites the project file, --dry-run doesn't, and a second run
   expect(migrate(paths, false).every((p) => p.set.length === 0 && p.unset.length === 0)).toBe(true);
 });
 
-test("deprecated settings are named, not rewritten", () => {
+// Plan 15 stage 1: review_session is removed, so migrate rewrites it (evidence to signed).
+test("removed settings are rewritten: review_session evidence becomes signed", () => {
   const { paths } = project('[verify]\nrequire_review_evidence = "review_session"\n[review_session]\nenabled = true\n');
-  const hint = migrationHint(paths)!;
-  expect(hint).toContain("review_session");
-  const [p] = migrate(paths, false);
-  expect(p!.deprecated.length).toBeGreaterThanOrEqual(2);
-  expect(readFileSync(paths.project, "utf8")).toContain("enabled = true");
+  expect(migrationHint(paths)!).toContain("review_session");
+  migrate(paths, false);
+  const text = readFileSync(paths.project, "utf8");
+  expect(text).toContain('require_review_evidence = "signed"');
+  expect(text).not.toContain("review_session");
+  expect(migrationHint(paths)).toBeUndefined();
 });

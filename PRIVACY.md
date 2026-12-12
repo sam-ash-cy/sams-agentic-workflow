@@ -13,11 +13,10 @@ All of these are plain files you can read, edit or delete. Deleting them turns t
 | `~/.saw/projects.json` | The folders saw has been used in: each one's path, name, when it was added and last seen. It only remembers folders; removing an entry deletes nothing. | `saw init`, `saw task start`, `saw projects`, the dashboard |
 | `workflow.toml`, `.saw/` settings | Project settings. | `saw settings` |
 | `.saw/task.json` | The open task: its name, tier, start time and recorded checks. | `saw task` |
-| `.saw/metrics.jsonl` | Per-task metrics: tier, duration, token and dollar counts, check results, autopilot runs. No prompt or file contents. | `saw task end`, autopilot |
+| `.saw/metrics.jsonl` | Per-task metrics: tier, duration, token and dollar counts, check results. No prompt or file contents. | `saw task end` |
 | `.saw/logs/` | Full output of commands whose terminal output saw shortened, so you can read the rest. | output feature |
 | `.saw/dashboard.html` | A local report built from the metrics above. | `saw dashboard` |
 | `.claude/handoff.md`, `.claude/handoff.used.md` | A summary of your session written by Claude for the next session. It can contain anything discussed in the session. | prompt-band mod (Write handoff note) |
-| `.claude/output/` | The full text of long tool outputs that were shortened before reaching the model. This can include anything a command printed. | context-saver mod |
 | `.claude/settings.json`, `.claude/settings.local.json`, `~/.claude/settings.json` | Hooks, permissions and deny-lists saw installs for Claude Code. | `saw init`, `saw sync` |
 | Claude Code's plugin store | Mod state such as the daily Improve count, cooldowns and the session cost shown in the prompt band. | mods |
 | Retro and learning notes (`docs/`, `.trail/learnings/`) | Lessons from past tasks, written in your words. They go into the repo only if you commit them. | retro skills |
@@ -25,7 +24,7 @@ All of these are plain files you can read, edit or delete. Deleting them turns t
 ## What it reads
 
 - Your project's files, git history and git config, to run checks, route tasks and build commit and PR text. As part of this, `saw sanitize` and `saw release` look for secrets, home paths and email addresses so it can **block** them from being published.
-- Claude Code's own session data handed to hooks (prompts, tool calls, context size, cost), to apply guardrails, budgets and the context guard. The `secrets-redactor` mod reads tool output to remove secrets before the model sees them.
+- Claude Code's own session data handed to hooks (prompts, tool calls, context size, cost), to apply guardrails, budgets and the context hold. With `safety.redact` on, saw reads MCP tool output to replace secrets with placeholders before the model sees them; the real values stay in `~/.saw`, which no tool may read.
 - The output of `claude plugin list`, to check which recommended plugins are installed.
 
 ## What it sends, and to whom

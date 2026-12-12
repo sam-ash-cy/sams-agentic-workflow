@@ -103,7 +103,7 @@ export function unsetPath(table: Table, key: string): boolean {
   return true;
 }
 
-const DEFAULT_KEYS = flatten(DEFAULTS);
+export const DEFAULT_KEYS = flatten(DEFAULTS);
 
 // Names that would walk setPath onto the prototype chain instead of a settings table.
 const UNSAFE_SEGMENTS = ["__proto__", "constructor", "prototype"];
@@ -138,6 +138,9 @@ const PUSH_RANK = ["never", "ask", "allow"];
 
 function tightens(key: string, current: Value, next: Value): boolean {
   if (key === "safety.push") return PUSH_RANK.indexOf(String(next)) <= PUSH_RANK.indexOf(String(current));
+  if (key === RM_RF_KEY) return RM_RF_RANK.includes(String(next)) && RM_RF_RANK.indexOf(String(next)) <= RM_RF_RANK.indexOf(String(current));
+  // branch.protected: a cloned repo may protect more branches, never fewer.
+  if (key === PROTECTED_KEY) return Array.isArray(next) && (Array.isArray(current) ? current : []).every((b) => (next as Value[]).includes(b));
   // verify.max_review_rounds: 0 (no cap) is strictest; otherwise more rounds is stricter.
   if (key === ROUNDS_KEY) return next === 0 || (current !== 0 && Number(next) >= Number(current));
   // verify.low_risk: fewer low-risk paths, more exclusions, more owed checks, a lower line cap.
@@ -147,7 +150,9 @@ function tightens(key: string, current: Value, next: Value): boolean {
     if (key === "verify.low_risk.trivial_max_lines") return Number(next) <= Number(current);
     return Array.isArray(next) && list(current).every((p) => list(next).includes(p));
   }
-  const rank = key === "autonomy.level" ? LEVEL_RANK : key.startsWith("autonomy.actions.") ? ACTION_RANK : key === EVIDENCE_KEY ? EVIDENCE_RANK : key === VERIFY_MODE_KEY ? VERIFY_MODE_RANK : key === ENFORCEMENT_KEY ? ENFORCEMENT_RANK : undefined;
+  // Plan 15 Part F: a share or a budget where lower is stricter and 0 (off, no cap) loosest.
+  if (LOWER_STRICTER.includes(key)) return Number(next) > 0 && (Number(current) === 0 || Number(next) <= Number(current));
+  const rank = key === "autonomy.level" ? LEVEL_RANK : key === PR_OPEN_KEY ? PR_OPEN_RANK : key === AFTER_MERGE_KEY ? AFTER_MERGE_RANK : key.startsWith("autonomy.actions.") ? ACTION_RANK : key === EVIDENCE_KEY ? EVIDENCE_RANK : key === VERIFY_MODE_KEY ? VERIFY_MODE_RANK : key === ENFORCEMENT_KEY ? ENFORCEMENT_RANK : undefined;
   // An unknown value (indexOf -1) never counts as tightening.
   if (rank) return rank.includes(String(next)) && rank.indexOf(String(next)) <= rank.indexOf(String(current));
   if (LOOSER_WHEN_ON.includes(key)) return next === false || current === true;
@@ -159,10 +164,22 @@ function tightens(key: string, current: Value, next: Value): boolean {
 // cloned repo) may make these stricter, never looser.
 const LEVEL_RANK = ["suggest", "propose", "act"];
 const ACTION_RANK = ["never", "ask", "propose", "allow"];
-const LOOSER_WHEN_ON = ["features.parallel_sessions", "features.worktrees"];
+const LOOSER_WHEN_ON = ["features.parallel_sessions", "features.worktrees", "pr.autofix"];
+// Plan 15 Part F, each with its own order: pr.open ask before auto; context.force_at and
+// orchestrator.max_usd lower before higher, 0 loosest; the booleans true before false.
+const PR_OPEN_KEY = "pr.open";
+const PR_OPEN_RANK = ["ask", "auto"];
+// pr.after_merge: a cloned repo may go to deny, never to off.
+const AFTER_MERGE_KEY = "pr.after_merge";
+const AFTER_MERGE_RANK = ["deny", "ask", "off"];
+const LOWER_STRICTER = ["context.force_at", "orchestrator.max_usd"];
+const RM_RF_KEY = "safety.rm_rf";
+const RM_RF_RANK = ["deny", "ask", "target"];
+const PROTECTED_KEY = "branch.protected";
+const TRUE_STRICTER = ["pr.required", "review.auto", "orchestrator.require_plan_mode", "orchestrator.review_docs_first"];
 // A cloned repo may demand review evidence, never waive it.
 const EVIDENCE_KEY = "verify.require_review_evidence";
-const EVIDENCE_RANK = ["signed", "review_session", "agent", "off"];
+const EVIDENCE_RANK = ["signed", "agent", "off"];
 // A cloned repo may raise the review-round cap or turn it off, never lower it.
 const ROUNDS_KEY = "verify.max_review_rounds";
 // The low-risk lane waives every check: a cloned repo may narrow it, never widen it.
@@ -173,8 +190,8 @@ const VERIFY_MODE_RANK = ["hard", "soft"];
 // enforcement: a cloned repo may go strict, never relax what you set.
 const ENFORCEMENT_KEY = "enforcement";
 const ENFORCEMENT_RANK = ["strict", "custom", "relaxed"];
-// The modes the enforcement preset sets; it wins over each key's own value.
-export const ENFORCED_MODES = ["routing.mode", "verify.mode", "tdd.mode", "tokens.mode", "style.mode", "sessions.mode"];
+// The modes the enforcement preset sets, where no layer set the key itself.
+export const ENFORCED_MODES = ["routing.mode", "verify.mode", "tdd.mode", "tokens.mode", "style.mode"];
 // automation: what "auto" sets. "assisted" puts back the built-in (v1) value of each
 // key, "manual" does too and stops tasks opening on their own. The preset acts as if
 // its keys were written in the layer that set it, under that layer's own keys, so a
@@ -182,7 +199,11 @@ export const ENFORCED_MODES = ["routing.mode", "verify.mode", "tdd.mode", "token
 const AUTOMATION = "automation";
 export const AUTOMATION_PRESET: Record<string, Value | (() => Value)> = {
   "routing.auto": "start",
-  ...Object.fromEntries(ENFORCED_MODES.map((k) => [k, "hard"])),
+  // Plan 15 Part I, softer gates: verify stays hard; routing, tdd, tokens, style and trail
+  // only nudge. Context saving is enforced: suggest at 0.7, hold at 0.9.
+  "verify.mode": "hard",
+  "context.suggest_compact_at": [0.7],
+  "context.force_at": 0.9,
   "features.parallel_sessions": true,
   "features.trail": () => onPath("trail"),
   // D28: the stronger model goes wherever mistakes cost most.
@@ -200,7 +221,6 @@ export const AUTOMATION_PRESET: Record<string, Value | (() => Value)> = {
   "repo.protect.branch": "auto",
   "branch.enforce_names": true,
   "branch.fast_forward": true,
-  "trail.mode": "hard",
   // ADR 0002: only a reviewer subagent's signed verdict counts.
   "verify.require_review_evidence": "signed",
   // The guard holds unverified commits, so the Stop gate needn't loop 8 times.
@@ -283,7 +303,7 @@ function automationValues(level: Value): Record<string, Value> {
   return out;
 }
 
-export const guarded = (key: string): boolean => key.startsWith("safety.") || key.startsWith("autonomy.") || LOOSER_WHEN_ON.includes(key) || key === EVIDENCE_KEY || key === VERIFY_MODE_KEY || key === ENFORCEMENT_KEY || key === ROUNDS_KEY || LOW_RISK_KEYS.includes(key);
+export const guarded = (key: string): boolean => key.startsWith("safety.") || key.startsWith("autonomy.") || LOOSER_WHEN_ON.includes(key) || key === PR_OPEN_KEY || key === AFTER_MERGE_KEY || LOWER_STRICTER.includes(key) || TRUE_STRICTER.includes(key) || key === EVIDENCE_KEY || key === VERIFY_MODE_KEY || key === ENFORCEMENT_KEY || key === ROUNDS_KEY || key === PROTECTED_KEY || LOW_RISK_KEYS.includes(key);
 // Whether the project layer would ignore this value as looser than the default.
 export const loosens = (key: string, value: Value): boolean => guarded(key) && key in DEFAULT_KEYS && !tightens(key, DEFAULT_KEYS[key]!, value);
 
@@ -372,8 +392,8 @@ export function resolve(cwd: string, overrides: Record<string, Value> = {}, path
   const preset = flat[ENFORCEMENT_KEY];
   if (preset === "strict" || preset === "relaxed") {
     for (const key of ENFORCED_MODES) {
-      // A one-off --set still wins, as it does over every layer.
-      if (sources[key] === "override") continue;
+      // Plan 15 Part I: it fills only a mode no layer (or --set) chose.
+      if (sources[key] !== "default" && !sources[key]!.startsWith("automation=")) continue;
       flat[key] = preset === "strict" ? "hard" : "soft";
       sources[key] = `enforcement=${preset}`;
     }

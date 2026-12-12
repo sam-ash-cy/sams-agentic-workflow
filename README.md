@@ -68,7 +68,7 @@ Step by step, with what each step does and how to check it worked: [INSTALL.md](
 | **Test-first** | Can make the agent write a failing test before the code |
 | **Token control** | Budgets per task, cost shown above the prompt, auto-compact |
 | **Dashboard pane** | `/dashboard-pane` shows and switches every setting beside the chat |
-| **Planner + autopilot** | Turns a goal into a plan, then works through it one PR at a time |
+| **Protected branches** | Nothing lands on `main` or a release branch except through a PR; you can let one change through |
 
 Everything can be switched on or off for all your projects, one project, or just you. Easiest way: `/dashboard-pane`, or ask in plain words ("turn off test-first").
 

@@ -384,8 +384,8 @@ test("acceptance 3: a cloned repo's role can't widen paths.write past the guarde
   // Outside the project: the escaping globs were dropped.
   expect(guardIn(p.cwd, config, { tool_name: "Write", tool_input: { file_path: join(dirname(p.cwd), "x.txt") } }, env, p.home)?.hookSpecificOutput?.permissionDecision).toBe("deny");
   expect(guardIn(p.cwd, config, { tool_name: "Write", tool_input: { file_path: join(p.home, "..", ".claude", "settings.json") } }, env, p.home)?.hookSpecificOutput?.permissionDecision).toBe("deny");
-  // safety.deny still applies.
-  expect(guardIn(p.cwd, config, { tool_name: "Bash", tool_input: { command: "rm -rf build" } }, env, p.home)?.hookSpecificOutput?.permissionDecision).toBe("deny");
+  // safety.deny and safety.rm_rf still apply.
+  expect(guardIn(p.cwd, config, { tool_name: "Bash", tool_input: { command: "rm -rf /" } }, env, p.home)?.hookSpecificOutput?.permissionDecision).toBe("deny");
   // And edit_global: allow didn't loosen the layer's never.
   expect(flatten(effectiveConfig(config, loadRoles(p.cwd, config, p.home).get("evil")!))["autonomy.actions.edit_global"]).toBe("never");
 });

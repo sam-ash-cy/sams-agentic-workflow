@@ -271,13 +271,13 @@ test("projects can be added, set up and forgotten from the page, and forgetting 
 test("mods: state comes from the Claude settings files, and a switch writes the right one", async () => {
   const s = await start();
   const user = join(s.claudeDir, "settings.json");
-  writeFileSync(user, JSON.stringify({ theme: "dark", enabledPlugins: { "prompt-band@sams-agentic-workflow": true, "trail-nudge@sams-agentic-workflow": false } }, null, 2));
+  writeFileSync(user, JSON.stringify({ theme: "dark", enabledPlugins: { "prompt-band@sams-agentic-workflow": true, "workflow-pane@sams-agentic-workflow": false } }, null, 2));
   const globalMods = await get<{ writable: boolean; mods: { name: string; description: string; state: string }[] }>(s, "/api/mods?project=global");
   const byName = new Map(globalMods.mods.map((m) => [m.name, m]));
   expect(byName.get("prompt-band")).toMatchObject({ state: "enabled" });
   expect(byName.get("prompt-band")!.description).toContain("Buttons above the prompt");
-  expect(byName.get("trail-nudge")?.state).toBe("disabled");
-  expect(byName.get("context-guard")?.state).toBe("not installed");
+  expect(byName.get("workflow-pane")?.state).toBe("disabled");
+  expect(byName.get("dashboard-pane")?.state).toBe("not installed");
 
   expect((await post(s, "/api/mods", { project: "global", name: "prompt-band", enabled: false })).status).toBe(200);
   const written = JSON.parse(readFileSync(user, "utf8"));
@@ -286,16 +286,16 @@ test("mods: state comes from the Claude settings files, and a switch writes the 
 
   // For a project the switch goes to .claude/settings.local.json and inherits the global state.
   const inherited = await get<{ mods: { name: string; state: string }[] }>(s, "/api/mods?project=0");
-  expect(inherited.mods.find((m) => m.name === "trail-nudge")?.state).toBe("disabled");
-  expect((await post(s, "/api/mods", { project: "0", name: "trail-nudge", enabled: true })).status).toBe(200);
-  expect(JSON.parse(readFileSync(join(s.dir, ".claude", "settings.local.json"), "utf8")).enabledPlugins["trail-nudge@sams-agentic-workflow"]).toBe(true);
-  expect(JSON.parse(readFileSync(user, "utf8")).enabledPlugins["trail-nudge@sams-agentic-workflow"]).toBe(false);
+  expect(inherited.mods.find((m) => m.name === "workflow-pane")?.state).toBe("disabled");
+  expect((await post(s, "/api/mods", { project: "0", name: "workflow-pane", enabled: true })).status).toBe(200);
+  expect(JSON.parse(readFileSync(join(s.dir, ".claude", "settings.local.json"), "utf8")).enabledPlugins["workflow-pane@sams-agentic-workflow"]).toBe(true);
+  expect(JSON.parse(readFileSync(user, "utf8")).enabledPlugins["workflow-pane@sams-agentic-workflow"]).toBe(false);
 });
 
 test("mods: not installed, unknown and malformed requests are refused and write nothing", async () => {
   const s = await start();
   const user = join(s.claudeDir, "settings.json");
-  expect((await post(s, "/api/mods", { project: "global", name: "context-guard", enabled: true })).status).toBe(400);
+  expect((await post(s, "/api/mods", { project: "global", name: "dashboard-pane", enabled: true })).status).toBe(400);
   expect((await post(s, "/api/mods", { project: "global", name: "../../etc", enabled: true })).status).toBe(400);
   expect((await post(s, "/api/mods", { project: "global", name: "prompt-band", enabled: "yes" })).status).toBe(400);
   expect(() => readFileSync(user, "utf8")).toThrow();

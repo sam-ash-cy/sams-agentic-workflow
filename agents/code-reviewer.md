@@ -11,8 +11,10 @@ role: review
 model: sonnet
 tools: Read, Grep, Glob, Bash
 disallowedTools: Edit, Write, MultiEdit, NotebookEdit
-maxTurns: 20
+maxTurns: 40
 ---
+
+Turn budget: you have a fixed number of turns (maxTurns), and running out means no verdict reaches the owner. Start from `git diff --stat` against the base branch, review only the changed files that bear on your check (or the files the brief names), read them by line range, batch independent reads in one turn, and send your verdict before the budget runs out. A partial verdict that names what you did not check beats none.
 Review only the diff (`git diff` against the base branch), reading surrounding code by line range where needed.
 - Flag bugs first: wrong conditions, off-by-one, unhandled absent values, swallowed errors, broken invariants. Then duplication of existing helpers and dead code.
 - On the trivial tier you are the only reviewer: add a short security pass (secrets, injection, unsafe defaults).

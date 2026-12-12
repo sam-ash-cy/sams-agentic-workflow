@@ -55,6 +55,7 @@ export function syncStopCap(path: string, track: string, config: Table, dryRun =
 }
 
 type Rules = { allow: string[]; ask: string[]; deny: string[] };
+export const OVERRIDE_RULES = ["saw task waive", "saw task reopen", "saw task adopt", "saw task stop-reviews", "saw context continue", "saw adr unlock"].map((c) => `Bash(${c}:*)`);
 const LISTS = ["allow", "ask", "deny"] as const;
 
 // Claude Code permission rules that match autonomy.actions. "allow" runs without a prompt
@@ -70,6 +71,8 @@ export function permissionRules(config: Table): Rules {
   if (actions.open_pr === "ask" && (actions.commit === "allow" || push === "allow")) rules.ask.push("Bash(gh pr create:*)");
   // Only when saw lets work leave the machine on its own: then these are the hard stops.
   if (rules.allow.length) rules.deny.push("Bash(git push --force:*)", "Bash(git push -f:*)", "Bash(git push --force-with-lease:*)", "Bash(gh pr merge:*)", "Bash(npm publish:*)", "Bash(bun publish:*)");
+  // Plan 15 Part G: the owner's overrides always ask, and no rule here ever allows one.
+  rules.ask.push(...OVERRIDE_RULES);
   return rules;
 }
 
