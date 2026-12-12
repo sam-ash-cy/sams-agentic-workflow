@@ -557,6 +557,22 @@ What changes:
   - It fails when a file passes 500 lines or a function passes 120 lines.
   - Test files may reach 600 lines. Anything above that gets split by area.
   - Files over a limit today, such as `packages/org/src/board.ts` at 495 lines and `mods/dashboard-pane/hooks/register.tsx` at 438, are measured at the start of 1b. Each is split in 1b or allowlisted with a reason and an owner stage.
+  - The test calls the generic `saw` size feature below, so saw checks itself with the same code its users get.
+- **Size as a workflow feature** (owner request, 2026-12-12), for every project saw runs in:
+  - **Settings** (a new `[structure]` group), global and per project:
+    - `max_file_lines = 500`
+    - `max_function_lines = 120`
+    - `max_test_file_lines = 600`
+    - `mode = "soft"` (`off`, `soft` or `hard`)
+    - `allow = []` (paths, each with a reason)
+    - `include` and `exclude` globs. Defaults skip `node_modules`, `vendor`, build output, lock files and generated files.
+  - **Nudge while coding:** a PostToolUse hook on Edit and Write. It sends one short note to the model's context, naming the file, its size and a suggested split.
+    - It fires only when an edit takes a file from under a limit to over it, never on every edit to a file that is already large.
+    - It fires at most once per file per task. Flagged files are stored in the task state in `.saw/`.
+    - It never blocks a Stop and never asks for a rewrite, so it cannot cause double replies (the style-check lesson).
+  - **Check:** `saw run size` measures only the files in the task diff. In `soft` mode it reports. In `hard` mode it is a required check for standard tier and above.
+  - **Upkeep:** `/clean-up-project` (stage 7) lists every file over a limit across the repo.
+  - **Languages:** file lines for any text file. Function lines use Trail spans when Trail is available and a brace or indent heuristic otherwise. That covers TS/JS, PHP, Python and Go.
   - Data files such as `defaults.ts` go on an allowlist that names the reason.
   - It counts lines the way `wc -l` does. PowerShell's `Measure-Object -Line` skips blank lines and undercounts.
 
