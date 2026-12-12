@@ -517,6 +517,11 @@ Skill slots map only to skills, never to agents. `saw sync` must not deny or poi
 - The Part J ADR lock in the guard, and `saw adr unlock`.
 - Part I: bootstrap parity, `engineering` removed, skills remapped, the `AUTOMATION_PRESET` change, and the fresh-bootstrap test **for what exists at this stage**. Each later stage adds its own assertions to that test.
 - Doc drift fixed (COMMANDS hooks table, advisor in the tier table, router §3).
+- **Version bumps** (owner request, 2026-12-12):
+  - Bump to `2.0.0-beta.5`. The redirect fix (#114) shipped without a bump, so installs stayed on the cached `beta.4` code.
+  - Add a CI check that fails a PR into `release/*` or `main` when files under `cli/`, `hooks/`, `skills/`, `agents/`, `mods/` or `packages/` change but `.claude-plugin/plugin.json` keeps the same version.
+  - Each mod's own `plugin.json` gets the same check.
+  - Docs-only PRs are exempt.
 
 **1b. Modularise (owner request, 2026-12-12).** This stage only moves code: no behaviour changes, no new features, and the full test suite must pass unchanged before and after. It runs straight after stage 1, because stage 1 removes autopilot, review-session and split first, and because stages 2 to 7 all add commands. Measured on `origin/release/v2.0.0`:
 
