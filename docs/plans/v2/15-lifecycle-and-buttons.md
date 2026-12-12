@@ -517,6 +517,34 @@ Skill slots map only to skills, never to agents. `saw sync` must not deny or poi
 - The Part J ADR lock in the guard, and `saw adr unlock`.
 - Part I: bootstrap parity, `engineering` removed, skills remapped, the `AUTOMATION_PRESET` change, and the fresh-bootstrap test **for what exists at this stage**. Each later stage adds its own assertions to that test.
 - Doc drift fixed (COMMANDS hooks table, advisor in the tier table, router §3).
+- **Stop gate stops repeating itself** (owner request, 2026-12-12). Today, while a task is unverified, the gate blocks every turn-end and re-sends the same missing-checks list, even when the session is only waiting on a background `saw run`. The fix:
+  - **Fingerprint:** each block stores a fingerprint of its missing checks and the tree hash in `.saw/`.
+  - **Nothing changed since the last block:** let the stop through, with a one-line status as a `systemMessage`.
+  - **A `saw run` still in flight:** let the stop through quietly. `saw run` writes a running marker and clears it on exit.
+  - **Anything changed** (a new edit, a check result, a review): the gate blocks again as normal.
+  - **Hard gates are unchanged.** A PR or push still needs Verified.
+  - **Tests:** a repeat stop with no change passes, and a change after a block blocks again.
+- **No repeat prompting, in any hook** (owner request, 2026-12-12). The Stop-gate rule above applies to every hook, in the core and in the kept mods.
+  - **Shared helper:** `cli/src/hooks/once.ts` exports `once(kind, key, fingerprint)`. Every hook that blocks or adds context goes through it; it absorbs the existing `guardHookOnce`.
+  - **State** lives in `.saw/hook-seen.json`, per session. It is cleared after a compact, so the model sees each note once more after losing its context.
+
+  | Hook | Today | Rule |
+  |---|---|---|
+  | Stop `gate` | Blocks every turn-end with the same list | As above |
+  | Stop `style-check` | Blocks and forces a rewrite, which means a second reply | Never blocks. Soft mode only: one note on the next turn |
+  | SubagentStop `subagent-hook` (report bounce) | Can bounce the same report again | Bounces once per report fingerprint. An identical resend passes, with a note to the orchestrator |
+  | UserPromptSubmit `context` (recommend, compact, register, plugin offers) | The same line can appear on every prompt | Each note at most once per session, or once per task when it is task-specific. It comes back only when the state behind it changes (for example context % crossing the next threshold) |
+  | SessionStart `session-start` | Fine, except the stale-task note, which repeats on every resume | The stale-task note appears once per session |
+  | PreToolUse `guard` denies | The full deny text on every attempt | Still denies every time, because safety is unchanged. The full text comes first, then a one-line "denied again: `<rule>`" for the same rule in the same session |
+  | PostToolUse `session-hook`, `format-hook`, PostToolUseFailure | Notes per call | Each note once per file per task |
+  | Mods (`prompt-band`, `dashboard-pane`, `workflow-pane`) | UI only | Unchanged. Any note they add uses `once` |
+
+  - **Input hygiene:** no hook reads text from tool output or session notes as an owner instruction (Part G). The false "stop reviews" waiver from a quoted session note is a test case.
+  - **Hard bound:** `verify.stop_block_cap` stays as the hard limit on blocks.
+  - **Test:** `cli/test/hook-repeat.test.ts` runs each hook twice with identical input.
+    - The second run must not block and must add no repeated context.
+    - A changed input must fire again.
+    - A guard deny must still deny.
 - **Merged-PR guard** (owner request, 2026-12-12). This stops new work landing on a branch whose PR has already been merged or closed.
   - **Setting:** `pr.after_merge = "ask"` (`ask`, `deny` or `off`), settable globally and per project.
   - **What it guards:** `git commit` and `git push`.
