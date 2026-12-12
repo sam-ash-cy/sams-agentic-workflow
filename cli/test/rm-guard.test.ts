@@ -1,7 +1,7 @@
 // Owner addition to stage 1: a recursive delete is judged by its target (safety.rm_rf).
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { layerPaths, loosens, resolve } from "../src/config";
@@ -38,6 +38,14 @@ test("denied whatever the mode: roots, home, the repo, .git, the saw home, bare 
   }
   if (process.platform === "win32") expect(decide(`${RM} C:\\`)).toBe("deny");
   expect(rmGuard(cfg(), `${RM} ..`, R)?.reason).toContain("safety.rm_rf");
+});
+
+test("a repo reached through a linked path (macOS /var -> /private/var) is still the repo", () => {
+  const via = join(mkdtempSync(join(tmpdir(), "saw-rm-via-")), "link");
+  symlinkSync(R, via, "junction");
+  expect(decide(`${RM} src`, via)).toBe("ask");
+  expect(decide(`${RM} .git`, via)).toBe("deny");
+  expect(decide(`${RM} dist`, via)).toBe("allow");
 });
 
 test("allowed: untracked or gitignored paths, the temp dir, and the repo's own worktrees", () => {

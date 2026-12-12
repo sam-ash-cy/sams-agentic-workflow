@@ -168,6 +168,19 @@ function linkTarget(full: string, root: string): string | undefined {
   }
 }
 
+// git prints the root by its real path (macOS: /private/var/... for /var/...), while
+// targets resolve from the cwd as spelled. Rebase the root onto the cwd's spelling so a
+// path in the repo is never read as outside it (and then allowed as "in the temp dir").
+function sameSpelling(root: string, cwd: string): string {
+  try {
+    const real = realpathSync.native(cwd);
+    if (fold(real) === fold(cwd) || !within(root, real)) return root;
+    return resolvePath(cwd, relative(real, root));
+  } catch {
+    return root;
+  }
+}
+
 function judge(target: { text: string; quoted: boolean }, w: Where, root: string | undefined): { kind: "deny" | "ask" | "allow"; path: string; why: string } {
   const raw = target.text;
   if (!target.quoted && /^\.?\*$/.test(raw.replace(/^\.[\\/]/, ""))) return { kind: "deny", path: raw, why: `a bare ${raw} deletes everything here; ${ALWAYS}` };
@@ -241,7 +254,7 @@ export function rmGuard(config: Table, command: string, cwd = process.cwd(), env
     if (!del) continue;
     if (!del.targets.length) continue;
     const top = run(["rev-parse", "--show-toplevel"], w.cwd);
-    const root = top.ok && top.out && !/^fatal/.test(top.out) ? resolvePath(top.out.split("\n")[0]!.trim()) : undefined;
+    const root = top.ok && top.out && !/^fatal/.test(top.out) ? sameSpelling(resolvePath(top.out.split("\n")[0]!.trim()), w.cwd) : undefined;
     for (const t of del.targets) {
       const j = judge(t, w, root);
       if (j.kind === "deny") return { decision: "deny", reason: `safety.rm_rf: ${del.verb} ${t.text} resolves to ${j.path}, and ${j.why}` };
