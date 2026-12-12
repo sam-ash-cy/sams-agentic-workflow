@@ -450,6 +450,22 @@ The guard and `saw adr unlock` ship in stage 1.
 
 ---
 
+## Part K. Cost: cheap by default (owner request, 2026-12-12)
+
+saw exists to make Claude Code cheaper and easier, so no part of saw may multiply turns or re-run work when nothing has changed. These problems turned up during the stage 1 run itself:
+
+| Cost driver seen | Fix | Stage |
+|---|---|---|
+| Hook rewrites and repeated Stop blocks, each a full extra turn over a ~190k context | The no-repeat rule for every hook (stage 1 list) | 1 |
+| Any edit resets **all** signed reviews, so every reviewer reruns on the whole diff | **Incremental reviews.** Each signed verdict records the files and hunks it covered. After an edit, only reviewers whose covered files changed rerun, and only on the changed hunks plus context. A finding-fix commit reruns only the reviewer that raised it, unless other files changed. The final pre-PR pass is one combined check that nothing changed since each verdict (a hash check, no model call) | 4 |
+| Every reviewer and subagent runs on the session's model (Opus) | **`[models]` per role:** `reviewer = "sonnet"`, `security_reviewer = "sonnet"`, `arch_reviewer = "opus"`, `implementor = "auto"` (Sonnet for a standard unit, Opus for a complex one), `researcher = "haiku"`. These are written into each agent's `model:` frontmatter by `saw sync`. The user can override any of them | 4 (agents), 5 (implementor) |
+| No ceiling on what one session or task spends | **`[cost]`:** `task_max_usd` and `session_max_usd` (default off), plus `warn_at = 0.8`. A warning at `warn_at`. At the cap the Stop gate holds, with a native `ask` to continue (same pattern as `context.force_at`). Spend comes from the hook's transcript usage, as `saw context` does now | 4 (settings), 5 (batch rolls up) |
+| Coordinator sessions wake for every side-session note, each turn re-reading the whole context | The orchestrator gets batch notes only on state changes (`done`, `blocked`, `question`), not on progress chatter. The kept mods show progress instead | 5 |
+| Full test suite reruns after every fix | `saw run tests --changed` runs only the touched files' tests while iterating. The full suite runs once, after the last review (the existing learning) | 4 |
+| Large always-loaded context (MCP tools, skills) | `saw doctor` reports connectors and skills that load in every session but weren't used in the last 14 days, and how to turn them off (it never turns them off itself) | 2 |
+
+**Eval:** stage 8's lifecycle eval records tokens and dollars per stage, with and without saw. Stage 9 scores "Cost" as its own row. Any regression against the stage 9 baseline blocks rc.1.
+
 ## Part I. Bootstrap and defaults (decided)
 
 **Bootstrap, `bootstrap.sh` and `bootstrap.ps1`.** Both scripts get the same behaviour, each step idempotent with a backup of anything changed.
@@ -634,7 +650,7 @@ Tier: standard, with the arch-reviewer run on the folder layout before any move.
 
 **3. Register and docs:** `saw task register`, `/register-task`, `/docs-setup-or-review`; remove `saw next`, `saw start` and `roadmap`.
 
-**4. Review and PR:** `saw review start`, `/start-review-process`, `review.auto`, `saw pr open`, `pr.*`, the fix-commit push-gate test.
+**4. Review and PR:** `saw review start`, `/start-review-process`, `review.auto`, `saw pr open`, `pr.*`, the fix-commit push-gate test, and the Part K review cost items.
 
 **5. Orchestrator** (complex): `saw batch` (with `claim` and the batch budget), `/planner-and-orchestrator`, `/implementor`, the implementer agent rework, the SubagentStop batch filing, the batch integration review, the hook matchers, the workflow-pane batch view; remove `saw plan`.
 
