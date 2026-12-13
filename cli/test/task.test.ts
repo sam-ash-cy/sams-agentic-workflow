@@ -9,7 +9,7 @@ import { lintContext } from "../src/lint";
 import { runCheck, tail } from "../src/run";
 import { endTask, gate, gitStatusHash, markUntaskedEdit, storeTreeHash, recordCheck, requiredChecks, startTask, taskStatus, treeFingerprint, writeStatusFile } from "../src/task";
 import { routerNudge } from "../src/context";
-import { pluginProblem } from "../src/main";
+import { modsReport, pluginProblem } from "../src/main";
 
 function project(toml = ""): string {
   const dir = mkdtempSync(join(tmpdir(), "saw-task-"));
@@ -130,6 +130,15 @@ test("doctor reads the plugin list", () => {
   expect(pluginProblem(ok)).toBeUndefined();
   expect(pluginProblem("Installed plugins:\n\n  ❯ other@x\n    Status: ✔ enabled\n")).toContain("not installed");
   expect(pluginProblem("  ❯ sams-agentic-workflow@sams-agentic-workflow\n    Status: ✘ disabled\n\n  ❯ other@x\n    Status: ✔ enabled\n")).toContain("disabled");
+});
+
+// Windows prints `>` and `√`/`×` where macOS and Linux print `❯` and `✔`/`✘`, and a
+// later disabled plugin (or the "Synced from claude.ai" section) must not leak into saw's entry.
+test("doctor reads the Windows plugin list without picking up other plugins' state", () => {
+  const win = "Installed plugins:\n\n  > sams-agentic-workflow@sams-agentic-workflow\n    Version: 2.0.0\n    Status: √ enabled\n\n  > prompt-band@sams-agentic-workflow\n    Status: √ enabled\n\nSynced from claude.ai — sync is off:\n\n  > backend-design@synced\n    Status: × disabled\n";
+  expect(pluginProblem(win)).toBeUndefined();
+  expect(modsReport(win, ["prompt-band"], "cli").problems).toEqual([]);
+  expect(pluginProblem(win.replace("Status: √ enabled", "Status: × disabled"))).toContain("disabled");
 });
 
 function gitProject(): string {

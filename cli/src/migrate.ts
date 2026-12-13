@@ -154,6 +154,12 @@ function migratePlugins(claude: string, global: string, dryRun: boolean): Migrat
   return m;
 }
 
+// The layers `saw migrate` rewrites: the project's files by default, only the
+// global config with --global (it must not touch a tracked workflow.toml).
+export function migrateLayers(global: boolean): readonly string[] {
+  return global ? ["global"] : ["project", "local"];
+}
+
 // Rewrite every layer file that exists (dryRun: plan only), each backed up first.
 export function migrate(paths: LayerPaths, dryRun: boolean, layers: readonly string[] = ["project", "local"], claudeSettings?: string): Migration[] {
   const out: Migration[] = [];

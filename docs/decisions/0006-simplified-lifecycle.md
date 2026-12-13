@@ -1,6 +1,6 @@
 # ADR 0006: One task lifecycle, run by skills and buttons, built on Claude Code's own features
 
-- Status: **proposed** (stage 0 of [plan 15](../plans/v2/15-lifecycle-and-buttons.md); the owner accepts it on merge)
+- Status: **accepted** (owner, 2026-12-13, after plan 15 stage 1 merged in #121; it moves to `completed` once stages 2 to 7 of [plan 15](../plans/v2/15-lifecycle-and-buttons.md) have landed)
 - Date: 2026-12-09
 - Amends: [ADR 0002](0002-subagent-signed-reviews.md)
 - Related: [ADR 0002](0002-subagent-signed-reviews.md), [ADR 0005](0005-core-lifecycle-org-module.md), [plan 00](../plans/v2/00-automation-baseline.md), [plan 12](../plans/v2/12-ci-repo-and-pr-reviewers.md)
