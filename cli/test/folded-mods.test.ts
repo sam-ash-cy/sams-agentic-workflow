@@ -1,10 +1,10 @@
 // Plan 15 A.5 / stage 1: guardrail-hook, pre-pr-gate, context-guard and secrets-redactor are
 // folded into the core guard and hooks. One parity test per behaviour each mod had.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolve } from "../src/config";
-import { contextHook } from "../src/context";
+import { contextHook, contextTokens } from "../src/context";
 import { guardHook } from "../src/guard";
 import { run } from "../src/main";
 import { DEFAULT_MODS } from "../src/mods";
@@ -72,6 +72,23 @@ function transcript(cwd: string, tokens: number): string {
   writeFileSync(path, JSON.stringify({ message: { usage: { input_tokens: tokens } } }) + "\n");
   return path;
 }
+
+test("context-guard: the first prompt after /compact lifts the hold (the pre-compact usage is stale)", () => {
+  const { cwd, config } = repo("[context]\nforce_at = 0.9\nwindow_tokens = 200000\n");
+  const s = { session_id: "s1" };
+  const path = transcript(cwd, 185000);
+  contextHook(cwd, config, { ...s, transcript_path: path });
+  const edit = { ...s, tool_name: "Edit", tool_input: { file_path: join(cwd, "a.ts"), old_string: "1", new_string: "2" } };
+  expect(decide(config, cwd, edit)?.permissionDecision).toBe("deny");
+  // /compact writes a boundary after the last usage; no assistant turn has run since.
+  appendFileSync(path, JSON.stringify({ type: "system", subtype: "compact_boundary", content: "Conversation compacted" }) + "\n" + JSON.stringify({ type: "user" }) + "\n");
+  expect(contextTokens(path)).toBe(0);
+  contextHook(cwd, config, { ...s, transcript_path: path });
+  expect(decide(config, cwd, edit)?.permissionDecision).not.toBe("deny");
+  // A turn after the boundary counts again.
+  appendFileSync(path, JSON.stringify({ message: { usage: { input_tokens: 30000 } } }) + "\n");
+  expect(contextTokens(path)).toBe(30000);
+});
 
 test("context-guard: at context.force_at the guard holds work until /compact, /clear or saw context continue", () => {
   const { cwd, config } = repo("[context]\nforce_at = 0.9\nwindow_tokens = 200000\n");

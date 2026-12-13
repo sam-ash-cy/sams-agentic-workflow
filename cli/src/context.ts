@@ -77,13 +77,18 @@ function startFromPrompt(cwd: string, config: Table, prompt: string | undefined,
 // Current context size = the prompt tokens of the latest assistant turn
 // (input + cache creation + cache reads). The transcript isn't a documented
 // API, so anything unexpected yields undefined and the hook stays silent.
+// A /compact boundary after the latest usage means no turn has run since the
+// compaction: the pre-compact figure is stale, so the context counts as empty
+// and a context.force_at hold lifts on the first prompt after it.
 export function contextTokens(transcript: string): number | undefined {
   if (!existsSync(transcript)) return undefined;
   const lines = readFileSync(transcript, "utf8").split("\n");
   for (let i = lines.length - 1; i >= 0; i--) {
     if (!lines[i]!.trim()) continue;
     try {
-      const usage = (JSON.parse(lines[i]!) as { message?: { usage?: Record<string, unknown> } }).message?.usage;
+      const entry = JSON.parse(lines[i]!) as { type?: string; subtype?: string; message?: { usage?: Record<string, unknown> } };
+      if (entry.type === "system" && entry.subtype === "compact_boundary") return 0;
+      const usage = entry.message?.usage;
       if (!usage) continue;
       let total = 0;
       for (const key of ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"]) {
