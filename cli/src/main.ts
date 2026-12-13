@@ -10,7 +10,7 @@ import { agentsSyncDir, syncAgents, syncSession } from "./agents";
 import { resume, resumeHint, writeCard } from "./resume";
 import { compactKeep, compactRestore } from "./compact";
 import { pluginDrift } from "./plugin-version";
-import { claudeSettingsPath, DEPRECATED_COMMANDS, formatMigration, migrate, migrationHint } from "./migrate";
+import { claudeSettingsPath, DEPRECATED_COMMANDS, formatMigration, migrate, migrateLayers, migrationHint } from "./migrate";
 import { syncCompact } from "./autocompact";
 import { AGENTS, checkAdapters, installAdapters } from "./adapters";
 import { syncVault, vaultPath } from "./vault";
@@ -133,7 +133,7 @@ ${API_USAGE}
   release [patch|minor|major|<x.y.z>] [--pre <id>] [--dry-run] [--all] [--allow-branch]   (on main; release.flow=release-branch: release/vX.Y.Z or hotfix/*)
                                      bump every manifest, write CHANGELOG.md and commit (never pushes; tag on main after the merge)
   release tag [--dry-run] [--allow-branch]   on main after the release merge: annotated vX.Y.Z tag from CHANGELOG.md (never pushes)
-  migrate [--dry-run] [--global]     rewrite merged settings (insights, context, recommend, pipeline.stages) and name deprecated ones
+  migrate [--dry-run] [--global]     rewrite merged settings (insights, context, recommend, pipeline.stages) and name deprecated ones (--global: only ~/.saw/config.toml and the retired mods)
   release notes <tag> | verify <tag> one version's changelog section; check a tag matches every manifest (CI)
   sanitize [--history]               before going public: secrets, home paths, emails and your own names in published files (--history: in every commit)
   context                            UserPromptSubmit hook: suggest /compact as context fills; warn on the task's token budget
@@ -1082,7 +1082,7 @@ export function run(argv: string[], cwdArg?: string): number {
   if (command === "migrate") {
     const dry = args.flags.has("--dry-run");
     const global = args.flags.has("--global");
-    const ms = migrate(layerPaths(cwd), dry, global ? ["project", "local", "global"] : ["project", "local"], global ? claudeSettingsPath() : undefined);
+    const ms = migrate(layerPaths(cwd), dry, migrateLayers(global), global ? claudeSettingsPath() : undefined);
     for (const line of formatMigration(ms, dry)) console.log(line);
     return 0;
   }
@@ -1776,10 +1776,20 @@ function checkHooks(_cwd: string): string[] {
 
 // saw doctor: the CLI can be fine while Claude Code never loads the plugin
 // (bootstrap skips the install when `claude` isn't on PATH), so no hook runs.
+// One plugin's entry in `claude plugin list`: from its id to the next entry, which
+// starts with `❯` (macOS, Linux), `>` or `‼` (Windows), or an unindented section
+// heading such as "Synced from claude.ai". Without the Windows markers the entry ran
+// to the end of the list and took on any later plugin's "disabled".
+function pluginBlock(listOutput: string, id: string): string | undefined {
+  const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?:^|\\s)${escaped}(?=\\s)[^]*?(?=\\n\\s*(?:❯|>|‼)\\s|\\n\\S|$)`).exec(listOutput)?.[0];
+}
+const isDisabled = (block: string): boolean => /^\s*Status:.*\bdisabled\b/im.test(block);
+
 export function pluginProblem(listOutput: string): string | undefined {
-  const block = /sams-agentic-workflow@\S+[^]*?(?=\n\s*❯|$)/.exec(listOutput)?.[0];
+  const block = pluginBlock(listOutput, "sams-agentic-workflow@sams-agentic-workflow");
   if (!block) return "Claude Code plugin sams-agentic-workflow is not installed: rerun the bootstrap with `claude` on PATH, or `claude plugin install sams-agentic-workflow@sams-agentic-workflow`";
-  if (/disabled/i.test(block)) return "Claude Code plugin sams-agentic-workflow is installed but disabled: `claude plugin enable sams-agentic-workflow@sams-agentic-workflow`";
+  if (isDisabled(block)) return "Claude Code plugin sams-agentic-workflow is installed but disabled: `claude plugin enable sams-agentic-workflow@sams-agentic-workflow`";
   return undefined;
 }
 
@@ -1794,8 +1804,8 @@ export function modsReport(listOutput: string, mods: string[], entrypoint: strin
   const lines: string[] = [];
   const problems: string[] = [];
   for (const m of mods) {
-    const block = new RegExp(`(?:^|\\s)${m}@sams-agentic-workflow[^]*?(?=\\n\\s*❯|$)`).exec(listOutput)?.[0];
-    const state = !block ? "not installed" : /disabled/i.test(block) ? "disabled" : "enabled";
+    const block = pluginBlock(listOutput, `${m}@sams-agentic-workflow`);
+    const state = !block ? "not installed" : isDisabled(block) ? "disabled" : "enabled";
     // Most mods are optional: one not installed is a note. A default mod missing, or any mod disabled, is a problem.
     const isDefault = DEFAULT_MODS.includes(m);
     lines.push(`mod ${m.padEnd(18)} ${state}${state === "not installed" && !isDefault ? ` (optional: claude plugin install ${m}@sams-agentic-workflow)` : ""}`);

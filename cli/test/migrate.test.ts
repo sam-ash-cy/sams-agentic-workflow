@@ -8,7 +8,20 @@ import { join } from "node:path";
 import { flatten, resolve } from "../src/config";
 import { DEFAULTS, DESCRIPTIONS } from "../src/defaults";
 import { run } from "../src/main";
-import { migrate, migrationHint, planMigration } from "../src/migrate";
+import { migrate, migrateLayers, migrationHint, planMigration } from "../src/migrate";
+
+// `saw migrate --global` rewrites only ~/.saw/config.toml (and Claude Code's plugin
+// settings); the project's tracked workflow.toml stays as it is.
+test("--global migrates only the global layer", () => {
+  expect(migrateLayers(true)).toEqual(["global"]);
+  expect(migrateLayers(false)).toEqual(["project", "local"]);
+  const toml = "[review_session]\nenabled = true\n";
+  const { cwd, paths } = project(toml);
+  writeFileSync(join(cwd, "global.toml"), toml);
+  const ms = migrate({ ...paths, global: join(cwd, "global.toml") }, false, migrateLayers(true));
+  expect(ms.map((m) => m.file)).toEqual([join(cwd, "global.toml")]);
+  expect(readFileSync(paths.project, "utf8")).toBe(toml);
+});
 
 let saved: string | undefined;
 beforeEach(() => {
