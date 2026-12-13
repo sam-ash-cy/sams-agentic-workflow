@@ -12,7 +12,9 @@ import { allowBranch, prNudge, prOwed, protectedBranchGuard } from "../src/prote
 
 const on = (branch: string) => (): string => branch;
 const noGit: Git = () => ({ ok: false, out: "" });
-const guard = (cmd: string, branch: string, config = DEFAULTS) => protectedBranchGuard(config, cmd, tmpdir(), on(branch), noGit)?.decision;
+// A private folder, never the shared OS temp dir: the guard may write .saw state under cwd.
+const SCRATCH = mkdtempSync(join(tmpdir(), "saw-pb-"));
+const guard = (cmd: string, branch: string, config = DEFAULTS) => protectedBranchGuard(config, cmd, SCRATCH, on(branch), noGit)?.decision;
 
 test("commit, merge, cherry-pick and rebase on a protected branch are denied", () => {
   expect(guard('git commit -m "x"', "main")).toBe("deny");
@@ -34,7 +36,7 @@ test("a push to a protected branch is denied, refspec and --all forms included",
   expect(guard("git push origin --delete release/v1", "feat/x")).toBe("deny");
   expect(guard("git push -u origin feat/x", "feat/x")).toBeUndefined();
   expect(guard("git push origin v2.0.0 --tags", "feat/x")).toBeUndefined();
-  const reason = protectedBranchGuard(DEFAULTS, "git push origin HEAD:release/v2.0.0", tmpdir(), on("feat/x"), noGit)?.reason ?? "";
+  const reason = protectedBranchGuard(DEFAULTS, "git push origin HEAD:release/v2.0.0", SCRATCH, on("feat/x"), noGit)?.reason ?? "";
   expect(reason).toContain("<type>/<kebab>");
   expect(reason).toContain("open a PR");
   expect(reason).toContain("saw branch allow release/v2.0.0");
@@ -42,7 +44,7 @@ test("a push to a protected branch is denied, refspec and --all forms included",
 
 test("guardCommand denies the protected push whatever the autonomy level", () => {
   const config = { ...DEFAULTS, autonomy: { level: "act", actions: { push: "allow", commit: "allow" } }, safety: { ...(DEFAULTS.safety as object), push: "allow" } } as typeof DEFAULTS;
-  expect(guardCommand(config, "git push origin feat/x:main", tmpdir(), true)?.decision).toBe("deny");
+  expect(guardCommand(config, "git push origin feat/x:main", SCRATCH, true)?.decision).toBe("deny");
 });
 
 test("saw branch allow lets exactly one change through, for the owner only", () => {
@@ -69,7 +71,7 @@ test("git checkout of a path stays on the branch; a lone ref moves it", () => {
   expect(guard('git checkout src/a.ts && git commit -am "x"', "main")).toBe("deny");
   expect(guard('git checkout feat/y && git commit -am "x"', "main")).toBe("deny"); // unknown to git: stays put
   const knows: Git = (args) => ({ ok: args.includes("refs/heads/feat/y"), out: "" });
-  const withGit = (cmd: string) => protectedBranchGuard(DEFAULTS, cmd, tmpdir(), on("main"), knows)?.decision;
+  const withGit = (cmd: string) => protectedBranchGuard(DEFAULTS, cmd, SCRATCH, on("main"), knows)?.decision;
   expect(withGit('git checkout feat/y && git commit -am "x"')).toBeUndefined();
   expect(withGit('git switch feat/z && git commit -am "x"')).toBeUndefined(); // switch only takes branches
 });
@@ -89,8 +91,8 @@ test("the owner may loosen branch.protected; a committed workflow.toml may only 
 });
 
 test("the agent can't loosen either key itself", () => {
-  expect(guardCommand(DEFAULTS, "saw config set branch.protected '[]' --local", tmpdir())?.decision).toBe("ask");
-  expect(guardCommand(DEFAULTS, "saw config set pr.required false --global", tmpdir())?.decision).toBe("ask");
+  expect(guardCommand(DEFAULTS, "saw config set branch.protected '[]' --local", SCRATCH)?.decision).toBe("ask");
+  expect(guardCommand(DEFAULTS, "saw config set pr.required false --global", SCRATCH)?.decision).toBe("ask");
 });
 
 // A fake git: a remote, commits ahead of the base, and HEAD as given.
@@ -105,11 +107,11 @@ const noPr = () => ({ ok: true, out: "[]" });
 const hasPr = () => ({ ok: true, out: '[{"number":7}]' });
 
 test("pr.required: commits with no PR are owed one, a protected branch or an open PR owes nothing", () => {
-  expect(prOwed(tmpdir(), DEFAULTS, fakeGit("feat/x", 2), noPr)).toBe("2 commits on feat/x that no PR covers: open a PR (pr.mode = draft)");
-  expect(prOwed(tmpdir(), DEFAULTS, fakeGit("feat/x", 2), hasPr)).toBeUndefined();
-  expect(prOwed(tmpdir(), DEFAULTS, fakeGit("feat/x", 0), noPr)).toBeUndefined();
-  expect(prOwed(tmpdir(), DEFAULTS, fakeGit("main", 2), noPr)).toBeUndefined();
-  expect(prOwed(tmpdir(), { ...DEFAULTS, pr: { required: false } }, fakeGit("feat/x", 2), noPr)).toBeUndefined();
+  expect(prOwed(SCRATCH, DEFAULTS, fakeGit("feat/x", 2), noPr)).toBe("2 commits on feat/x that no PR covers: open a PR (pr.mode = draft)");
+  expect(prOwed(SCRATCH, DEFAULTS, fakeGit("feat/x", 2), hasPr)).toBeUndefined();
+  expect(prOwed(SCRATCH, DEFAULTS, fakeGit("feat/x", 0), noPr)).toBeUndefined();
+  expect(prOwed(SCRATCH, DEFAULTS, fakeGit("main", 2), noPr)).toBeUndefined();
+  expect(prOwed(SCRATCH, { ...DEFAULTS, pr: { required: false } }, fakeGit("feat/x", 2), noPr)).toBeUndefined();
 });
 
 test("the Stop nudge is capped: once per HEAD, twice per task", () => {

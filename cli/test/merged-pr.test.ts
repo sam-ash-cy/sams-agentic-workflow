@@ -95,7 +95,7 @@ test("a protected branch is left to branch.protected; no remote means nothing to
   const repo = fakeRepo("main");
   expect(mergedPrGuard(DEFAULTS, 'git commit -m "x"', repo.dir, on("main"), gh, repo.run)).toBeUndefined();
   const noRemote: Git = (args) => (args[0] === "remote" ? { ok: true, out: "" } : { ok: false, out: "" });
-  expect(mergedPrGuard(DEFAULTS, 'git commit -m "x"', tmpdir(), on("feat/x"), gh, noRemote)).toBeUndefined();
+  expect(mergedPrGuard(DEFAULTS, 'git commit -m "x"', mkdtempSync(join(tmpdir(), "saw-mp-")), on("feat/x"), gh, noRemote)).toBeUndefined();
   expect(gh.calls).toBe(0);
 });
 
