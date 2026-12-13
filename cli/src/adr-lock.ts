@@ -114,7 +114,8 @@ const SHELL_ADR = /((?:[^\s'"`<>|;&()]*[\\/])?docs[\\/]decisions[\\/][^\s'"`<>|;
 export function adrShellGuard(cwd: string, command: string): string | undefined {
   if (!SHELL_WRITE.test(command)) return undefined;
   for (const m of command.matchAll(SHELL_ADR)) {
-    const token = m[1]!;
+    // A PowerShell path (docs\decisions\...) is a path on macOS and Linux too.
+    const token = m[1]!.replace(/\\/g, "/");
     const files = /[*?[]/.test(token) || !/\.md$/i.test(token) ? adrsIn(cwd, token) : [token];
     for (const f of files) {
       const adr = adrMatch(cwd, f);

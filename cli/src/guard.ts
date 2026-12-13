@@ -336,7 +336,8 @@ const namesKey = (p: string): boolean => p.split(/[\\/]+/).some((c) => KEY_NAME.
 // Where a path field points: inside the saw home, the saw home itself, or neither.
 function sawHomePlace(value: string, cwd: string, env: Record<string, string | undefined>, home: string): "home" | "inside" | undefined {
   const dirs = [env.SAW_HOME, join(home, ".saw")].filter((d): d is string => !!d).map((d) => fold(resolvePath(d)));
-  const v = expandHome(value, env, home);
+  // A PowerShell path (.saw\key) is a path on macOS and Linux too.
+  const v = expandHome(value, env, home).replace(/\\/g, "/");
   const full = fold(resolvePath(cwd, v.replace(/[*?[].*$/, "")));
   for (const d of dirs) {
     const rel = relative(d, full);
