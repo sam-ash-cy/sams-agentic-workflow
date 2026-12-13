@@ -17,7 +17,7 @@ import { commandTarget } from "./command-target";
 import { REVIEW_KEY } from "./signing-key";
 import { identity } from "./org-gate";
 import { carriesOverride, clearApproval, forwardsInput, overrideDecision } from "./owner-approval";
-import { adrLockGuard } from "./adr-lock";
+import { adrLockGuard, adrShellGuard } from "./adr-lock";
 import { holdGuard } from "./context-hold";
 import { hardcodedSecret, restorePlaceholders } from "./redact";
 import { isRmRfEntry, rmGuard } from "./rm-guard";
@@ -336,9 +336,7 @@ const namesKey = (p: string): boolean => p.split(/[\\/]+/).some((c) => KEY_NAME.
 // Where a path field points: inside the saw home, the saw home itself, or neither.
 function sawHomePlace(value: string, cwd: string, env: Record<string, string | undefined>, home: string): "home" | "inside" | undefined {
   const dirs = [env.SAW_HOME, join(home, ".saw")].filter((d): d is string => !!d).map((d) => fold(resolvePath(d)));
-  let v = value.replace(new RegExp(`^(?:${HOME_VARS.join("|")})(?=$|[\\\\/])`, WIN ? "i" : ""), home);
-  if (env.SAW_HOME) v = v.replace(new RegExp(`^(?:${SAW_HOME_VARS.join("|")})(?=$|[\\\\/])`, WIN ? "i" : ""), env.SAW_HOME);
-  if (WIN) v = v.replace(/^\/([a-zA-Z])(?=\/|$)/, "$1:");
+  const v = expandHome(value, env, home);
   const full = fold(resolvePath(cwd, v.replace(/[*?[].*$/, "")));
   for (const d of dirs) {
     const rel = relative(d, full);
@@ -372,9 +370,37 @@ export function sawHomeAccess(toolInput: unknown, toolName?: string, cwd = proce
     if (namesKey(m[1] ?? "") || GLOB.test(m[1] ?? "")) return "deny";
     found = "ask";
   }
+  const tokens = cmd.split(/[\s'";|&()<>]+/).filter(Boolean);
   // Already inside the saw home (a cd that stuck): the key's bare name is its path.
-  if (sawHomePlace(".", cwd, env, home) && cmd.split(/[\s'";|&()<>]+/).some(namesKey)) return "deny";
+  if (sawHomePlace(".", cwd, env, home) && tokens.some(namesKey)) return "deny";
+  // A cd inside the command (cd ~ && cat .saw/<key>): judge relative paths from each
+  // folder it moves to, not only from the hook's cwd.
+  for (const m of cmd.matchAll(CD_RE)) {
+    const dir = resolvePath(cwd, expandHome(m[1]!, env, home));
+    if (sawHomePlace(".", dir, env, home) && tokens.some(namesKey)) return "deny";
+    for (const t of tokens) {
+      const place = sawHomePlace(t, dir, env, home);
+      if (!place) continue;
+      if (namesKey(t) || GLOB.test(t)) return "deny";
+      found = "ask";
+    }
+  }
+  // Inline code (bun -e, node -e, python -c, sh -c, eval ...) builds its own paths
+  // (homedir() + '/.saw/...'), so there the key's bare name is enough.
+  if (INLINE_CODE.test(cmd) && KEY_TEXT.test(cmd)) return "deny";
   return found;
+}
+
+const CD_RE = /(?:^|[;&|(]\s*)\s*(?:cd|pushd|chdir|Set-Location|sl|Push-Location)\s+(?:-\S+\s+)*([^\s;&|()<>]+)/gi;
+const INLINE_CODE = /(?:^|[\s;&|(])(?:(?:bun|node|deno|python3?|py|perl|ruby|php|pwsh|powershell|osascript)(?:\.exe)?\s+(?:\S+\s+)*?(?:-e|--eval|-p|--print|-c|-Command|-EncodedCommand|-r|-x)\b|(?:sh|bash|zsh|dash|cmd)(?:\.exe)?\s+(?:-\S*\s+)*[-/][ck]\b|eval\b|Invoke-Expression\b|iex\b)/i;
+const KEY_TEXT = new RegExp(REVIEW_KEY, "i");
+
+// A path with a leading home or saw-home spelling replaced by the real folder.
+function expandHome(value: string, env: Record<string, string | undefined>, home: string): string {
+  let v = value.replace(new RegExp(`^(?:${HOME_VARS.join("|")})(?=$|[\\\\/])`, WIN ? "i" : ""), home);
+  if (env.SAW_HOME) v = v.replace(new RegExp(`^(?:${SAW_HOME_VARS.join("|")})(?=$|[\\\\/])`, WIN ? "i" : ""), env.SAW_HOME);
+  if (WIN) v = v.replace(/^\/([a-zA-Z])(?=\/|$)/, "$1:");
+  return v;
 }
 
 // Kept for callers that only need a yes or no.
@@ -470,8 +496,8 @@ function guardDecision(layerConfig: Table, input: GuardInput, cwd: string, env: 
   // show an ask); one chained, wrapped or sent to another session is denied.
   if (shell && typeof t?.command === "string") {
     const data = /\bclaude\b/.test(t.command) ? t.command : blankQuotedData(t.command);
-    const o = overrideDecision(t.command, input.permission_mode, data);
-    if (o) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: o.decision, permissionDecisionReason: `saw guard: ${o.reason}` } };
+    const o = overrideDecision(t.command, input.permission_mode, data, input.tool_name === "PowerShell");
+    if (o) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: o.decision, permissionDecisionReason: `saw guard: ${o.reason}`, ...(o.command ? { updatedInput: { ...t, command: o.command } } : {}) } };
     // Any other shell call: an approval the user didn't give (a denied ask) lapses.
     clearApproval();
   } else if (input.tool_name && forwardsInput(input.tool_name) && carriesOverride(JSON.stringify(t ?? {}))) {
@@ -488,6 +514,8 @@ function guardDecision(layerConfig: Table, input: GuardInput, cwd: string, env: 
     if (secret) return deny(secret);
   }
   if (shell && typeof t?.command === "string") {
+    const adr = adrShellGuard(cwd, t.command);
+    if (adr) return deny(adr);
     const attribution = attributionGuard(layerConfig, t.command);
     if (attribution) return deny(attribution.reason);
   }

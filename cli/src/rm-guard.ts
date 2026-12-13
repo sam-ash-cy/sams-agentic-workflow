@@ -85,8 +85,12 @@ function words(cmd: string): { text: string; quoted: boolean }[] {
 
 const REDIRECT = /^\d*(>>?|<|&>)/;
 
+// A word back in command form, its quotes kept (so a quoted "*" stays data).
+const quoteBack = (a: { text: string; quoted: boolean }): string => (a.quoted ? `'${a.text}'` : a.text);
+
 // The targets of a recursive delete in one command, or undefined when it isn't one.
-function deleteTargets(cmd: string): { verb: string; targets: { text: string; quoted: boolean }[] } | undefined {
+// blind: the targets come from input (xargs), so none can be judged.
+function deleteTargets(cmd: string): { verb: string; targets: { text: string; quoted: boolean }[]; blind?: boolean } | undefined {
   // A wrapper (sudo, cmd /c "...", powershell -Command "...") is read through.
   const inner = /^(?:cmd(?:\.exe)?\s+\/[ck]\s+|(?:powershell|pwsh)(?:\.exe)?\s+(?:-\w+\s+)*-c(?:ommand)?\s+|(?:ba|z|da)?sh\s+(?:-\w+\s+)*-c\s+)(["']?)([\s\S]*)\1$/i.exec(cmd);
   if (inner) return splitCommands(inner[2]!).map(deleteTargets).find(Boolean);
@@ -103,6 +107,26 @@ function deleteTargets(cmd: string): { verb: string; targets: { text: string; qu
   }
   const verb = w[0]?.text.replace(/^.*[\\/]/, "").replace(/\.exe$/i, "") ?? "";
   const args = w.slice(1);
+  // xargs and parallel feed the delete its targets from input saw can't read: blind.
+  if (/^(xargs|parallel)$/i.test(verb)) {
+    let i = 0;
+    while (args[i] && !args[i]!.quoted && /^-/.test(args[i]!.text)) i += /^-[IdLnPsaE]$|^--(?:replace|delimiter|max-args|max-procs|arg-file|eof)$/.test(args[i]!.text) ? 2 : 1;
+    const inner = deleteTargets(args.slice(i).map(quoteBack).join(" "));
+    return inner ? { verb: `${verb} ${inner.verb}`, targets: [], blind: true } : undefined;
+  }
+  // find -delete, or find -exec <recursive delete>: the start paths are what goes.
+  if (/^find$/i.test(verb)) {
+    const execs = args.flatMap((a, i) => (!a.quoted && /^-(exec|execdir|ok|okdir)$/.test(a.text) ? [i] : []));
+    const deletes = args.some((a) => !a.quoted && a.text === "-delete") || execs.some((i) => {
+      const end = args.findIndex((a, j) => j > i && /^(;|\\;|\+)$/.test(a.text));
+      return !!deleteTargets(args.slice(i + 1, end < 0 ? undefined : end).map(quoteBack).join(" "));
+    });
+    if (!deletes) return undefined;
+    const paths = args.slice(args.findIndex((a) => a.quoted || !/^-[HLP]$/.test(a.text)));
+    const expr = paths.findIndex((a) => !a.quoted && /^[-(!]/.test(a.text));
+    const start = expr < 0 ? paths : paths.slice(0, expr);
+    return { verb: "find", targets: start.length ? start : [{ text: ".", quoted: false }] };
+  }
   if (/^rm$/i.test(verb) && !WIN_PS_RM(args)) {
     const flags = args.filter((a) => !a.quoted && /^-/.test(a.text)).map((a) => a.text.replace(/--recursive/g, "-r").replace(/--force/g, "-f"));
     // Both -r and -f, in any order or spelling (rm -r alone prompts on protected files).
@@ -252,6 +276,7 @@ export function rmGuard(config: Table, command: string, cwd = process.cwd(), env
     if (/^(?:popd|Pop-Location)\b|^(?:pushd|Push-Location)\s*$/i.test(cmd) || /^env\b[^|;&]*\s(?:-C\s*\S|--chdir[=\s])/.test(cmd)) lost = true;
     const del = deleteTargets(cmd);
     if (!del) continue;
+    if (del.blind) return { decision: "deny", reason: `safety.rm_rf: ${del.verb} takes its targets from input saw can't see, so it can't tell what goes. Name the folders on the command line instead (rm -rf <dir>)` };
     if (!del.targets.length) continue;
     const top = run(["rev-parse", "--show-toplevel"], w.cwd);
     const root = top.ok && top.out && !/^fatal/.test(top.out) ? sameSpelling(resolvePath(top.out.split("\n")[0]!.trim()), w.cwd) : undefined;

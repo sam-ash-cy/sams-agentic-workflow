@@ -10,7 +10,7 @@ import { run } from "../src/main";
 import { DEFAULT_MODS } from "../src/mods";
 import { detectSecrets, redactHook } from "../src/redact";
 import { recordCheck, startTask } from "../src/task";
-import { committedRepo, gitOk } from "./helpers";
+import { carryApproval, committedRepo, gitOk } from "./helpers";
 
 let saved: string | undefined;
 beforeEach(() => {
@@ -91,7 +91,7 @@ test("context-guard: at context.force_at the guard holds work until /compact, /c
   const prev = process.env.CLAUDECODE;
   process.env.CLAUDECODE = "1";
   try {
-    decide(config, cwd, { ...s, tool_name: "Bash", permission_mode: "default", tool_input: { command: "saw context continue" } });
+    carryApproval(decide(config, cwd, { ...s, tool_name: "Bash", permission_mode: "default", tool_input: { command: "saw context continue" } }));
     expect(run(["context", "continue"], cwd)).toBe(0);
   } finally {
     if (prev === undefined) delete process.env.CLAUDECODE;

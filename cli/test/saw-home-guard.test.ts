@@ -45,7 +45,8 @@ test("Read, Grep and Glob of the key, a wildcard under the saw home, and cat of 
 });
 
 test("going into, listing or reading the saw home asks; Read of config.toml stays allowed", () => {
-  expect(access("Bash", { command: `cd ~/${DOT}; cat r*` })).toBe("ask");
+  expect(access("Bash", { command: `cd ~/${DOT}; ls` })).toBe("ask");
+  expect(access("Bash", { command: `cd ~/${DOT}; cat r*` })).toBe("deny");
   expect(access("Bash", { command: "ls $SAW_HOME" })).toBe("ask");
   expect(access("PowerShell", { command: `Get-ChildItem ~\\${DOT}` })).toBe("ask");
   expect(access("Bash", { command: `cat ~/${DOT}/config.toml` })).toBe("ask");
@@ -53,6 +54,21 @@ test("going into, listing or reading the saw home asks; Read of config.toml stay
   // A shell already inside the saw home: the bare name is the key's path.
   mkdirSync(SAW, { recursive: true });
   expect(access("Bash", { command: `cat ${KEY}` }, SAW)).toBe("deny");
+});
+
+test("a cd inside the command or inline code can't reach the key (security review)", () => {
+  expect(access("Bash", { command: `cd ~ && cat ${DOT}/${KEY}` })).toBe("deny");
+  expect(access("Bash", { command: `cd ~; cat ${DOT}/${KEY}` })).toBe("deny");
+  expect(access("Bash", { command: `cd $HOME && xxd ${DOT}/${KEY}` })).toBe("deny");
+  expect(access("Bash", { command: `cd ~ && cat ${DOT}/*` })).toBe("deny");
+  expect(access("Bash", { command: `cd ~ && cat ${DOT}/config.toml` })).toBe("ask");
+  expect(access("PowerShell", { command: `Set-Location $env:USERPROFILE; Get-Content ${DOT}\\${KEY}` })).toBe("deny");
+  expect(access("Bash", { command: `bun -e "console.log(require('fs').readFileSync(require('os').homedir()+'/${DOT}/${KEY}','utf8'))"` })).toBe("deny");
+  expect(access("Bash", { command: `python -c "print(open(__import__('os').path.expanduser('~/${DOT}/${KEY}')).read())"` })).toBe("deny");
+  expect(access("Bash", { command: `sh -c 'cat ${DOT}/${KEY}'` })).toBe("deny");
+  // Still fine: the project's .saw after a cd into the repo, and naming the key in a search.
+  expect(access("Bash", { command: `cd ${REPO.replace(/\\/g, "/")} && ls ${DOT}/logs` })).toBeUndefined();
+  expect(access("Bash", { command: `cd cli && git grep ${KEY}` })).toBeUndefined();
 });
 
 test("the hooks sign and verify in-process, never through a tool call the guard sees", () => {

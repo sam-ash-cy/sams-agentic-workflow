@@ -60,9 +60,10 @@ export const DEFAULTS: Table = {
     recommend: true,
     // saw task end suggests up to 3 catalog skills that fit the finished task.
     skill_finder: true,
-    // Claude Code's built-in advisor (advisorModel, written by saw sync) is on,
-    // and standard-or-higher tasks owe an advisor check before the PR.
-    advisor: true,
+    // Claude Code's built-in advisor (advisorModel, written by saw sync). Off by
+    // default (plan 15 Part I); when on, standard-or-higher tasks owe an advisor
+    // check before the PR.
+    advisor: false,
     // saw task start names the skills that fit the task's playbook ([task_skills]),
     // to run where they help, and how to install the ones missing.
     task_skills: true,

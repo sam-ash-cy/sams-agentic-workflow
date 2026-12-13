@@ -52,11 +52,11 @@ test("pipeline.stages turns the stage toggles on and off", () => {
   expect(resolve(cwd, {}, paths).warnings.join("\n")).toContain("pipeline.stages");
 });
 
-test("under auto the mod features are opt-in; assisted keeps v1's defaults", () => {
+test("under auto the mod features are opt-in; assisted keeps v1's defaults, advisor off everywhere", () => {
   const auto = flat("");
   for (const k of ["obsidian", "brag", "unslop", "about_me", "advisor"]) expect(auto[`features.${k}`]).toBe(false);
   const assisted = flat('automation = "assisted"\n');
-  expect([assisted["features.obsidian"], assisted["features.about_me"], assisted["features.advisor"]]).toEqual([true, true, true]);
+  expect([assisted["features.obsidian"], assisted["features.about_me"], assisted["features.advisor"]]).toEqual([true, true, false]);
 });
 
 test("planMigration folds agreeing members into the group and keeps a split group", () => {

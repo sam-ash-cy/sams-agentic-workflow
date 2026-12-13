@@ -43,3 +43,11 @@ export function committedRepo(prefix: string, files: Record<string, string>, bra
   cpSync(template, cwd, { recursive: true });
   return cwd;
 }
+
+// An owner override approved through saw guard's ask: the approved command carries the
+// one-time secret the guard wrote into it, so a test runs the CLI with it in its env.
+export function carryApproval(out: unknown): void {
+  const command = (out as { updatedInput?: { command?: string } } | undefined)?.updatedInput?.command ?? "";
+  const secret = /SAW_APPROVAL='?([0-9a-f]{64})/.exec(command)?.[1];
+  if (secret) process.env.SAW_APPROVAL = secret;
+}

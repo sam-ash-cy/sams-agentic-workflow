@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolve } from "../src/config";
-import { committedRepo } from "./helpers";
+import { carryApproval, committedRepo } from "./helpers";
 import { guardHook } from "../src/guard";
 import { run } from "../src/main";
 import { ASK_MODES, approvalPath, consumeApproval, directOverride } from "../src/owner-approval";
@@ -114,11 +114,19 @@ test("an approved ask lets the CLI run the override once; without one it refuses
   try {
     expect(run(["task", "waive", "code_review", "--reason", "by hand"], cwd)).not.toBe(0);
     expect(waivedReviews(cwd, task).size).toBe(0);
-    // The guard arms one approval for exactly this command when it asks.
-    decide(config, cwd, { tool_name: "Bash", permission_mode: "default", tool_input: { command: 'saw task waive code_review --reason "by hand"' } });
-    // Another command doesn't consume it...
-    expect(consumeApproval(["task", "waive", "security_review", "--reason", "by hand"])).toBe(false);
+    // The guard arms one approval for exactly this command when it asks, and writes a
+    // one-time secret into the approved command only.
+    const asked = guardHook(config, { tool_name: "Bash", permission_mode: "default", tool_input: { command: 'saw task waive code_review --reason "by hand"' } } as Parameters<typeof guardHook>[1], cwd)?.hookSpecificOutput as { updatedInput?: { command?: string } };
+    const secret = /^SAW_APPROVAL=([0-9a-f]{64}) saw task waive/.exec(asked.updatedInput?.command ?? "")?.[1];
+    expect(secret).toBeDefined();
+    // Another process without the secret (a background loop) can't use it...
+    expect(run(["task", "waive", "code_review", "--reason", "by hand"], cwd)).not.toBe(0);
+    expect(consumeApproval(["task", "waive", "code_review", "--reason", "by hand"], "f".repeat(64))).toBe(false);
+    // ...nor can another command with it.
+    expect(consumeApproval(["task", "waive", "security_review", "--reason", "by hand"], secret)).toBe(false);
+    process.env.SAW_APPROVAL = secret;
     expect(run(["task", "waive", "code_review", "--reason", "by hand"], cwd)).toBe(0);
+    expect(process.env.SAW_APPROVAL).toBeUndefined();
     expect(waivedReviews(cwd, task).get("code_review")).toBe("by hand");
     // ...and it is single-use.
     expect(run(["task", "waive", "code_review", "--reason", "by hand"], cwd)).not.toBe(0);
@@ -153,7 +161,7 @@ test("saw task stop-reviews waives every review on the task; no prompt text does
   const prev = process.env.CLAUDECODE;
   process.env.CLAUDECODE = "1";
   try {
-    decide(config, cwd, { tool_name: "Bash", permission_mode: "default", tool_input: { command: 'saw task stop-reviews --reason "owner said"' } });
+    carryApproval(decide(config, cwd, { tool_name: "Bash", permission_mode: "default", tool_input: { command: 'saw task stop-reviews --reason "owner said"' } }));
     expect(run(["task", "stop-reviews", "--reason", "owner said"], cwd)).toBe(0);
   } finally {
     if (prev === undefined) delete process.env.CLAUDECODE;

@@ -9,7 +9,7 @@ import { guardHook } from "../src/guard";
 import { run } from "../src/main";
 import { migrate } from "../src/migrate";
 import { sessionHook } from "../src/sessions";
-import { committedRepo } from "./helpers";
+import { carryApproval, committedRepo } from "./helpers";
 import { startTask } from "../src/task";
 
 let saved: string | undefined;
@@ -169,6 +169,22 @@ test("a completed, superseded or rejected ADR is locked except for its header li
   expect(decide(open.config, open.cwd, { tool_name: "Edit", tool_input: { file_path: open.file, old_string: "Body line.", new_string: "New body." } })?.permissionDecision).not.toBe("deny");
 }, 30_000);
 
+test("a locked ADR can't be opened by moving its Status first, or written from the shell (security review)", () => {
+  const { cwd, config, file } = adrRepo("completed");
+  const edit = (old_string: string, new_string: string): string | undefined =>
+    decide(config, cwd, { tool_name: "Edit", tool_input: { file_path: file, old_string, new_string } })?.permissionDecision;
+  expect(edit("- Status: **completed**", "- Status: **proposed**")).toBe("deny");
+  // Even if the working copy already lost its locked Status, HEAD still locks it.
+  writeFileSync(file, readFileSync(file, "utf8").replace("**completed**", "**proposed**"));
+  expect(edit("Body line.", "New body.")).toBe("deny");
+  const sh = (command: string): string | undefined => decide(config, cwd, { tool_name: "Bash", tool_input: { command } })?.permissionDecision;
+  expect(sh("sed -i s/Body/New/ docs/decisions/0002-x.md")).toBe("deny");
+  expect(sh("echo x >> docs/decisions/0002-x.md")).toBe("deny");
+  expect(sh("sed -i s/Body/New/ docs/decisions/*.md")).toBe("deny");
+  expect(decide(config, cwd, { tool_name: "PowerShell", tool_input: { command: "Set-Content docs\\decisions\\0002-x.md x" } })?.permissionDecision).toBe("deny");
+  expect(sh("cat docs/decisions/0002-x.md")).not.toBe("deny");
+}, 30_000);
+
 test("saw adr unlock, approved through the native ask, opens one ADR for the task", () => {
   const { cwd, config, file } = adrRepo("completed");
   startTask(cwd, "standard", "feature");
@@ -176,7 +192,9 @@ test("saw adr unlock, approved through the native ask, opens one ADR for the tas
   process.env.CLAUDECODE = "1";
   try {
     expect(run(["adr", "unlock", "2"], cwd)).not.toBe(0);
-    expect(decide(config, cwd, { tool_name: "Bash", permission_mode: "default", tool_input: { command: "saw adr unlock 2" } })?.permissionDecision).toBe("ask");
+    const asked = decide(config, cwd, { tool_name: "Bash", permission_mode: "default", tool_input: { command: "saw adr unlock 2" } });
+    expect(asked?.permissionDecision).toBe("ask");
+    carryApproval(asked);
     expect(run(["adr", "unlock", "2"], cwd)).toBe(0);
   } finally {
     if (prev === undefined) delete process.env.CLAUDECODE;

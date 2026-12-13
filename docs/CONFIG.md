@@ -28,7 +28,7 @@ Every setting, its default and what it does. To change one: `saw config set <key
 | `branch.base` | `"main"` | The branch to branch off (global or project layer). |
 | `branch.protected` | `["<default>", "release/*"]` | Branches changed only through a PR (glob patterns; `<default>` is `branch.base`). saw guard denies a commit, merge, cherry-pick or rebase there and any push that lands on one (`HEAD:release/x`, `a:main`, `--all`), and says to cut a `<type>/<kebab>` branch and open a PR. `saw branch allow <branch>` lets one change through (you approve it). `[]` in your own layer turns it off. **G** (a committed `workflow.toml` can only add branches) |
 | `branch.mode` | `"auto"` | `branch`, `worktree`, or `auto` (a worktree for complex and critical tasks when `features.worktrees` is on, a branch otherwise). |
-| `features.advisor` | `true` | Turns on Claude Code's built-in advisor (`saw sync` writes `advisorModel`); standard-or-higher tasks owe an `advisor` check (`saw task record advisor pass`) before the PR. |
+| `features.advisor` | `false` | Turns on Claude Code's built-in advisor (`saw sync` writes `advisorModel`); standard-or-higher tasks owe an `advisor` check (`saw task record advisor pass`) before the PR. |
 | `advisor.model` | `"claude-opus-5-5"` | The model the advisor asks (global or project layer), e.g. `claude-fable-5-2` for critical work. |
 | `features.task_skills` | `true` | `saw task start` names the skills in `task_skills.<playbook>` (plus `task_skills.plan` on complex and critical tasks) and how to install missing ones. |
 | `features.audit` | `true` | Run `[audit]` auditors on their triggers. |
@@ -232,7 +232,7 @@ effort = "high"
 | `features.context` | `true` | same | Sets `features.style_hook`, `features.compact_nudge` and `features.budgets`. |
 | `features.recommend` | `true` | same | Also sets `features.skill_finder`. |
 | `pipeline.stages` | `["grill","skills","docs"]` | same | Optional task stages; each sets the old toggle (`grilling`, `task_skills`, `docs_step`). |
-| `features.obsidian`, `features.about_me`, `features.advisor` | `false` | `true` | Opt-in under `auto`: these move out to mods. |
+| `features.obsidian`, `features.about_me` | `false` | `true` | Opt-in under `auto`: these move out to mods. `features.advisor` is off under every preset. |
 
 Commands added with it:
 

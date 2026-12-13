@@ -40,6 +40,23 @@ test("denied whatever the mode: roots, home, the repo, .git, the saw home, bare 
   expect(rmGuard(cfg(), `${RM} ..`, R)?.reason).toContain("safety.rm_rf");
 });
 
+test("targets fed by xargs or parallel deny; find judges its start paths (security review)", () => {
+  expect(decide(`echo ~/Documents | xargs ${RM}`)).toBe("deny");
+  expect(decide(`ls -d ~ | xargs ${RM} --`)).toBe("deny");
+  expect(decide(`cat list | xargs -n 1 ${RM}`)).toBe("deny");
+  expect(decide(`ls | parallel ${RM}`)).toBe("deny");
+  expect(decide(`find ~ -exec ${RM} {} +`)).toBe("deny");
+  expect(decide(`find ~ -maxdepth 1 -name x -exec ${RM} {} \\;`)).toBe("deny");
+  expect(decide("find ~ -name x -delete")).toBe("deny");
+  expect(decide(`find dist -name x -exec ${RM} {} +`)).toBe("allow");
+  expect(decide("find src -name '*.map' -delete")).toBe("ask");
+  expect(decide("find src -name x -print")).toBe("allow");
+  expect(decide("ls | xargs grep x")).toBe("allow");
+  const full = (cmd: string): string => guardCommand(DEFAULTS, cmd, R)?.decision ?? "allow";
+  expect(full(`echo ~/Documents | xargs ${RM}`)).toBe("deny");
+  expect(full(`find ~ -exec ${RM} {} +`)).toBe("deny");
+});
+
 test("a repo reached through a linked path (macOS /var -> /private/var) is still the repo", () => {
   const via = join(mkdtempSync(join(tmpdir(), "saw-rm-via-")), "link");
   symlinkSync(R, via, "junction");

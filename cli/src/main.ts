@@ -54,7 +54,7 @@ import { withGitMemo, acceptanceLine, acceptanceProblem, addAcceptance, currentT
 import { routingMode } from "./routing-guard";
 import { subagentHook } from "./subagent";
 import { grantRounds, ownerContext, REVIEW_CHECKS, reviewerStarted, reviewerStopped, signedMode, signReview, waiveReviews } from "./signed-review";
-import { consumeApproval } from "./owner-approval";
+import { APPROVAL_ENV, consumeApproval } from "./owner-approval";
 import { redactHook } from "./redact";
 import { adrUnlock } from "./adr-lock";
 import { branchFresh, mergedPrNote } from "./merged-pr";
@@ -298,7 +298,12 @@ const readStdin = (): string => stdinOverride ?? readFileSync(0, "utf8");
 let runArgv: string[] = [];
 // The owner's context for an override command: approved when the guard's ask for exactly
 // this command was approved (used up here), else their own terminal decides.
-const ownerApproval = () => ownerContext(consumeApproval(runArgv));
+const ownerApproval = () => {
+  const approved = consumeApproval(runArgv);
+  // The secret was for this process only: nothing it starts inherits it.
+  delete process.env[APPROVAL_ENV];
+  return ownerContext(approved);
+};
 
 export function run(argv: string[], cwdArg?: string): number {
   runArgv = argv;

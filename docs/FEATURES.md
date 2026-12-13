@@ -44,7 +44,7 @@ saw explain features.tdd
 | Compaction keeps the task: PreCompact prints the task, its step and the open review findings; SessionStart after a compact puts them back; the context nudge asks for `/compact`, not a handoff | on | handoff nudge | `features.compact_nudge` |
 | Merged feature groups: `insights` (retro, metrics, audit), `context` (style_hook, compact_nudge, budgets), `recommend` (also skill_finder) | on | on | `features.insights`, `features.context`, `features.recommend` |
 | Pipeline stages in place of the grilling, task_skills and docs_step toggles | grill, skills, docs | same | `pipeline.stages` |
-| Opt-in mod features (moving out to mods) | off | on | `features.obsidian`, `features.about_me`, `features.advisor` (`brag`, `unslop` already off) |
+| Opt-in mod features (moving out to mods) | off | on | `features.obsidian`, `features.about_me` (`brag`, `unslop` and `advisor` off everywhere) |
 | Removed in 2.0: `saw split`, `saw autopilot`, `[review_session]` / `saw review-session`, `[sessions]`, `[autopilot]`; `saw migrate` unsets them (review_session evidence becomes `signed`). Deprecated: the implementer agent, and `saw next`, `plan`, `start` and `roadmap` print a note | removed | removed | `features.implementer` |
 
 ## All features
@@ -81,7 +81,7 @@ The **Default** column below is each feature's own default, which is what `autom
 | | Feature usage: trigger count per feature and mod, zero counts as candidates to cut, unmeasurable ones listed apart (`saw adoption --features`) | on | | |
 | | Saw on vs off: the eval suite with and without saw's hooks, per-case and total pass rate, tokens and cost (`saw eval --ab`, `.saw/evals-ab.json`) | on | `evals.runs`, `evals.max_token_increase` | |
 | Reviews | Code and security review on standard+ | on | `features.code_review`, `features.security_review` | |
-| | Advisor consult on standard+ (Claude Code's advisor, Opus 5.5 by default) | on | `features.advisor`, `advisor.model` | |
+| | Advisor consult on standard+ (Claude Code's advisor, Opus 5.5 by default) | off | `features.advisor`, `advisor.model` | |
 | | PR description from commits and checks (`saw task pr-body`) | manual | | `gh` |
 | | Review agents (code, security, architecture, UI, research) | on | `[models.roles]`, `[models.phases]` (model + effort per phase and tier) | plugin |
 | | Whole-project auditors on chosen triggers | on | `features.audit`, `[audit]` | auditor skills |
