@@ -18,10 +18,12 @@ test("plugin.json declares no hard dependencies", () => {
 
 test("companion warnings name only the missing plugins whose features are on", () => {
   const features = { grilling: true, tdd: false, docs_step: true };
-  const both = companionWarnings(JSON.stringify({ plugins: {} }), features);
-  expect(both).toHaveLength(2);
-  expect(both.join("\n")).toContain("claude plugin install engineering@sams-agentic-workflow");
-  expect(companionWarnings(JSON.stringify({ plugins: { "engineering@x": [{}], "mattpocock-skills@x": [{}] } }), features)).toEqual([]);
+  // Plan 15 Part I: engineering is gone; mattpocock-skills is the one companion.
+  const missing = companionWarnings(JSON.stringify({ plugins: {} }), features);
+  expect(missing).toHaveLength(1);
+  expect(missing.join("\n")).toContain("mattpocock-skills");
+  expect(missing.join("\n")).not.toContain("engineering");
+  expect(companionWarnings(JSON.stringify({ plugins: { "mattpocock-skills@x": [{}] } }), features)).toEqual([]);
   expect(companionWarnings(JSON.stringify({ plugins: {} }), { grilling: false, tdd: false, docs_step: false })).toEqual([]);
   expect(companionWarnings("{", features)).toEqual([]);
 });

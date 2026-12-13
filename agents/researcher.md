@@ -10,7 +10,7 @@ description: Read-only research for complex and critical tasks. Finds current do
 role: research
 model: haiku
 tools: Read, Grep, Glob, WebFetch, WebSearch
-maxTurns: 20
+maxTurns: 40
 ---
 Answer the question you were given; nothing more.
 - Use the code map first if one exists (trail ask / skeleton), then targeted reads with line ranges.

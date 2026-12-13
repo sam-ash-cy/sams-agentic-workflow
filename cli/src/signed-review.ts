@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
 import type { Table } from "./defaults";
 import { logEvent } from "./events";
-import { keyedDigest, sameDigest } from "./review-session";
+import { keyedDigest, sameDigest } from "./signing-key";
 import { writeShaped } from "./routing-guard";
 import { handbackMessage, subagentEdits, transcriptReadable } from "./subagent";
 import { currentTask, taskDiff, treeFingerprint, type Task } from "./task";
@@ -248,18 +248,22 @@ export function signedReviews(cwd: string, task: Task): SignedReview[] {
 }
 
 // saw task waive: the owner skips a check (a review, or a mechanical check such as test) on one task. Signed with the review key like a
-// verdict, so a line written into the file by hand doesn't count, and the guard denies
-// the command to the agent (WAIVE_COMMAND): only the owner, in their own shell, waives.
-// The guard's check is a speed bump with a clear message (quotes stripped, a saw or
-// main.ts call only, so a commit message naming it is fine); waiveReview's own
-// terminal check is what holds, however the agent reaches it.
-const WAIVE_CALL = /(?:^|[;&|\n(])\s*(?:\S+\s+)?\S*(?:\bsaw|main\.ts)\S*\s+task\s+(?:waive|reopen)\b/;
-export const isWaiveCommand = (command: string): boolean => WAIVE_CALL.test(command.replace(/["'`]/g, ""));
+// verdict, so a line written into the file by hand doesn't count. The owner runs it from the
+// app, where saw guard asks them to approve it (owner-approval.ts), or in their own terminal.
 
-// Owner only: refuse inside Claude Code (its shells carry CLAUDECODE) or with no terminal
-// on stdin (tool calls and hooks have none).
-export function ownerTerminal(ctx: { tty: boolean; env: Record<string, string | undefined> }): string | undefined {
-  if (ctx.env.CLAUDECODE || ctx.env.CLAUDE_CODE_ENTRYPOINT || !ctx.tty) return "only you can waive a check: run `saw task waive <check> --reason \"<why>\"` in your own terminal, outside Claude Code";
+export interface OwnerContext {
+  tty: boolean;
+  env: Record<string, string | undefined>;
+  // The user approved this exact command in Claude Code's permission prompt (consumeApproval).
+  approved?: boolean;
+}
+export const ownerContext = (approved = false): OwnerContext => ({ tty: !!process.stdin.isTTY, env: process.env as Record<string, string | undefined>, approved });
+
+// Owner only: an approved ask, or the owner's own terminal. Refused inside Claude Code
+// (its shells carry CLAUDECODE) or with no terminal on stdin (tool calls and hooks have none).
+export function ownerTerminal(ctx: OwnerContext, what = "waive a check"): string | undefined {
+  if (ctx.approved) return undefined;
+  if (ctx.env.CLAUDECODE || ctx.env.CLAUDE_CODE_ENTRYPOINT || !ctx.tty) return `only you can ${what}: run the command from Claude Code and approve it when it asks, or run it in your own terminal, outside Claude Code`;
   return undefined;
 }
 const waiverFile = (cwd: string): string => join(cwd, ".saw", "review-waivers.jsonl");
@@ -272,33 +276,19 @@ interface Waiver {
 }
 const waiverPayload = (w: Omit<Waiver, "sig">): string => JSON.stringify(["waive", w.at, w.task, w.check, w.reason]);
 
-export function waiveReview(cwd: string, task: Task, check: string, reason: string, ctx = { tty: !!process.stdin.isTTY, env: process.env as Record<string, string | undefined> }): void {
+export function waiveReview(cwd: string, task: Task, check: string, reason: string, ctx: OwnerContext = ownerContext()): void {
   const notOwner = ownerTerminal(ctx);
   if (notOwner) throw new Error(notOwner);
   recordWaiver(cwd, task, check, reason);
 }
 
 // saw task waive <check> [<check>...]: several at once, all checked before any is written.
-export function waiveReviews(cwd: string, task: Task, checks: string[], reason: string, ctx = { tty: !!process.stdin.isTTY, env: process.env as Record<string, string | undefined> }): void {
+export function waiveReviews(cwd: string, task: Task, checks: string[], reason: string, ctx: OwnerContext = ownerContext()): void {
   const notOwner = ownerTerminal(ctx);
   if (notOwner) throw new Error(notOwner);
   if (!checks.length) throw new Error("name at least one check to waive");
   for (const c of checks) if (!CHECK_NAME.test(c)) throw new Error(`"${c}" is not a check name (one of the task's checks, e.g. ${REVIEW_CHECKS[0]} or test)`);
   for (const c of checks) recordWaiver(cwd, task, c, reason);
-}
-
-// The owner's own prompt (UserPromptSubmit: typed by the owner, never by the agent) saying
-// to stop or skip the reviews waives every review on the open task, and tells the agent to
-// stop its reviewers and ask once whether to skip them for good.
-const STOP_REVIEWS = /\b(stop|skip|no more|enough|cancel|kill|drop|forget|fuck off with|leave)\b[^.!?\n]{0,30}\breview/i;
-const NOT_STOP = /\b(don'?t|do not|never|keep)\s+(stop|skip|cancel|kill|drop)/i;
-export function stopReviewsFromPrompt(cwd: string, prompt: string): string | undefined {
-  if (!STOP_REVIEWS.test(prompt) || NOT_STOP.test(prompt)) return undefined;
-  const task = currentTask(cwd);
-  if (!task) return undefined;
-  const why = `stopped by the owner's prompt: "${prompt.replace(/\s+/g, " ").trim().slice(0, 120)}"`;
-  for (const check of REVIEW_CHECKS) recordWaiver(cwd, task, check, why);
-  return "The owner stopped the reviews in this prompt. Stop every running reviewer now (TaskStop) and start none, whatever the Stop hook says; saw recorded this task's reviews as waived by the owner. Then ask once whether they want the reviews skipped for this task or run later.";
 }
 
 // A check name as the tiers list it: code_review, test, skill:<name>.
@@ -344,9 +334,10 @@ export const maxReviewRounds = (config: Table): number => Number(((config.verify
 const roundsFile = (cwd: string): string => join(cwd, ".saw", "review-rounds.jsonl");
 const roundsPayload = (g: { at: string; task: string; check: string; n: number }): string => JSON.stringify(["rounds", g.at, g.task, g.check, g.n]);
 
-export function grantRounds(cwd: string, task: Task, check: string | string[], n: number, ctx = { tty: !!process.stdin.isTTY, env: process.env as Record<string, string | undefined> }): void {
+export function grantRounds(cwd: string, task: Task, check: string | string[], n: number, ctx: OwnerContext = ownerContext()): void {
   const checks = Array.isArray(check) ? check : [check];
-  if (ownerTerminal(ctx)) throw new Error(`only you can reopen a capped review: run \`saw task reopen ${checks.join(" ")}\` in your own terminal, outside Claude Code`);
+  const notOwner = ownerTerminal(ctx, `reopen a capped review (saw task reopen ${checks.join(" ")})`);
+  if (notOwner) throw new Error(notOwner);
   if (!checks.length) throw new Error("name at least one check to reopen");
   // All checked before any is written, like waiveReviews.
   for (const c of checks) if (!CHECK_NAME.test(c)) throw new Error(`"${c}" is not a check name (e.g. ${REVIEW_CHECKS[0]})`);
@@ -402,8 +393,7 @@ export function capReached(cwd: string, config: Table, task: Task, check: string
 // What the agent tells the owner at the cap: one question, two choices, and the owner's commands.
 export function capQuestion(checks: string[], worktree: string): string {
   const list = checks.join(" ");
-  const cd = `cd "${worktree}"; bun cli/src/main.ts`;
-  return ` Stop here: launch no more reviewers for ${list} and don't commit. Ask the owner ONE question with two choices: "Run another round" (they run \`${cd} task reopen ${list}\` in their own PowerShell) or "Accept as verified, commit and push" (they run \`${cd} task waive ${list} --reason "<why>"\` in their own PowerShell, then you commit and push). Only the owner can reopen or waive.`;
+  return ` Stop here: launch no more reviewers for ${list} and don't commit. Ask the owner ONE question with two choices: "Run another round" (\`saw task reopen ${list}\`) or "Accept as verified, commit and push" (\`saw task waive ${list} --reason "<why>"\`, then you commit and push). On their answer, run that command in ${worktree}; Claude Code asks them to approve it. Only the owner can reopen or waive.`;
 }
 
 // Signed rounds for a check on this task, and the latest one's open findings, one line each.

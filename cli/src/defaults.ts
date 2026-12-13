@@ -60,9 +60,10 @@ export const DEFAULTS: Table = {
     recommend: true,
     // saw task end suggests up to 3 catalog skills that fit the finished task.
     skill_finder: true,
-    // Claude Code's built-in advisor (advisorModel, written by saw sync) is on,
-    // and standard-or-higher tasks owe an advisor check before the PR.
-    advisor: true,
+    // Claude Code's built-in advisor (advisorModel, written by saw sync). Off by
+    // default (plan 15 Part I); when on, standard-or-higher tasks owe an advisor
+    // check before the PR.
+    advisor: false,
     // saw task start names the skills that fit the task's playbook ([task_skills]),
     // to run where they help, and how to install the ones missing.
     task_skills: true,
@@ -76,17 +77,20 @@ export const DEFAULTS: Table = {
   // docs_step toggles: grill (question the plan), skills (name the playbook's skills), docs.
   pipeline: { stages: ["grill", "skills", "docs"] },
   // features.task_skills: skills per playbook for standard-or-higher tasks;
-  // "plan" applies to every complex or critical task.
+  // "plan" applies to every complex or critical task. Skills only, never agents; a
+  // skill that isn't installed is skipped with a note. Plan 15 Part I: the old
+  // documentation, tech-debt and code-review slots wait for saw's own skills
+  // (stages 3, 7 and 4); code review falls back to the signed reviewers.
   task_skills: {
-    plan: ["mattpocock-skills:grilling", "engineering:architecture"],
-    foundation: ["engineering:system-design", "mattpocock-skills:codebase-design"],
+    plan: ["mattpocock-skills:grilling", "mattpocock-skills:codebase-design", "mattpocock-skills:domain-modeling"],
+    foundation: ["mattpocock-skills:codebase-design", "mattpocock-skills:domain-modeling"],
     design: ["frontend-design:frontend-design", "design:design-critique", "web-design-guidelines"],
-    feature: ["mattpocock-skills:tdd", "engineering:testing-strategy"],
-    integration: ["api-design-rules", "engineering:testing-strategy"],
-    debug: ["mattpocock-skills:diagnosing-bugs", "engineering:debug"],
+    feature: ["mattpocock-skills:tdd"],
+    integration: ["api-design-rules", "mattpocock-skills:tdd"],
+    debug: ["mattpocock-skills:diagnosing-bugs"],
     spike: ["mattpocock-skills:prototype", "mattpocock-skills:research"],
-    hardening: ["appsec-review", "engineering:tech-debt"],
-    audit: ["engineering:code-review", "appsec-review"],
+    hardening: ["appsec-review"],
+    audit: ["appsec-review"],
   },
   // features.advisor: the model the advisor tool asks (global or project layer).
   advisor: { model: "claude-opus-5-5" },
@@ -112,13 +116,14 @@ export const DEFAULTS: Table = {
     },
   },
   // features.branch_guard: the branch to branch off (global or project layer).
-  // One switch for the six enforcement modes: strict sets routing, verify, tdd, tokens, style and
-  // sessions .mode to hard, relaxed sets them to soft, custom (the default) leaves each to its own key.
+  // One switch for the five enforcement modes: strict sets routing, verify, tdd, tokens and style
+  // .mode to hard, relaxed sets them to soft, custom (the default) leaves each to its own key.
+  // It only fills a mode no layer set.
   // A guardrail: workflow.toml can raise it to strict, only your own layers can relax it.
   enforcement: "custom",
   // How much saw does on its own (config.ts AUTOMATION_PRESET). auto: tasks open from
-  // the prompt, the six modes are hard, parallel sessions are allowed and trail is on
-  // when it is on PATH. assisted: the v1 defaults. manual: those, and no task opens itself.
+  // the prompt, verify is hard (the other modes stay soft), context saving is enforced,
+  // parallel sessions are allowed and trail is on when it is on PATH. assisted: the v1 defaults. manual: those, and no task opens itself.
   // A key you set beats the preset; a committed workflow.toml can only tighten through it.
   automation: "auto",
   // The org kernel (plan 01): roles/, teams/ and processes/ files, the business layer
@@ -154,6 +159,10 @@ export const DEFAULTS: Table = {
     // D31: saw task start (and a task opened from the prompt) fetches, then fast-forwards
     // the branch when the tree is clean. Never rebases or resets.
     fast_forward: false,
+    // Branches nothing lands on except through a PR: saw guard denies a commit, merge,
+    // cherry-pick, rebase or push there. "<default>" is branch.base. saw branch allow lets
+    // one through; a committed workflow.toml may only add to the list.
+    protected: ["<default>", "release/*"],
   },
   // mode hard (D32): saw guard denies raw grep/rg/cat/sed -n/head/tail on source files
   // until a trail call has run in the task, and every prompt shows the fix while
@@ -220,9 +229,9 @@ export const DEFAULTS: Table = {
   checks: {},
   verify: {
     // What `saw task record code_review|security_review pass` needs besides the
-    // agent's word: "off" nothing; "agent" a review report from this task (a saw
-    // review-session, or a reviewer subagent's report saved under .saw/reviews/
-    // and passed with --report); "review_session" a saw review-session only.
+    // agent's word: "off" nothing; "agent" a reviewer subagent's report from this
+    // task, saved under .saw/reviews/ and passed with --report; "signed" only a
+    // reviewer subagent's signed verdict.
     // A guardrail: workflow.toml can raise it, only your own layers can lower it.
     require_review_evidence: "off",
     // mode hard (opt-in; features.verify_hook): saw guard denies git commit, git push and gh pr create
@@ -270,6 +279,9 @@ export const DEFAULTS: Table = {
     window_tokens: 200000,
     suggest_compact_at: [0.5, 0.7],
     handoff_at: 0.85,
+    // At this share of the window saw guard holds edits and tool work until /compact,
+    // /clear or `saw context continue` (the owner approves it). 0 = off. Lower is stricter.
+    force_at: 0,
     // Claude Code's own auto-compact, written by saw sync: "inherit" leaves
     // autoCompactEnabled alone, "on"/"off" set it. autocompact_window (tokens,
     // 100000-1000000) sets autoCompactWindow; 0 leaves it alone. Global layer:
@@ -288,34 +300,21 @@ export const DEFAULTS: Table = {
     by_tier: { trivial: 80, standard: 0, complex: 0, critical: 600 },
     mode: "soft",
   },
-  // One session per unit of work: saw session-hook steps in when a session that
-  // finished a unit (commit or PR) starts another of these kinds. [] = off.
-  sessions: { new_per: ["phase", "stage", "feature"], mode: "soft" },
-  // Independent audit session per unit of work: before the PR of a `when` unit,
-  // saw review-session runs a fresh read-only reviewer. budget 0 = tier skipped.
-  review_session: {
-    enabled: false,
-    when: ["feature", "phase", "stage"],
-    mode: "both",
-    budget_by_tier: { trivial: 0, standard: 40000, complex: 80000, critical: 150000 },
-  },
-  // saw autopilot: owner-approved queue items, one headless session,
-  // branch and PR each, under hard caps. Opt-in; never merges or deploys.
-  autopilot: {
-    enabled: false,
-    queue: "docs/plans/queue.md",
-    per_item_usd: 5,
-    max_total_usd: 30,
-    max_failures: 2,
-    max_wait: "6h",
-    resume_on_limit: true,
-    // [proposed] items whose `tier:` is listed run as approved. complex and
-    // critical are ignored here: they always need the owner.
-    auto_approve_tiers: [] as string[],
-  },
   // saw plan: one headless session turns a goal into ADR drafts, a roadmap
   // and [proposed] queue items. Never approves, edits code or commits.
-  plan: { max_usd: 3 },
+  plan: { max_usd: 3, queue: "docs/plans/queue.md" },
+  // Plan 15 Part F. review.auto: start the reviews when an implementor reports done.
+  // max_turns: Claude Code's turn cap for every saw agent (maxTurns in agents/*.md, kept
+  // in step by SessionStart and saw sync). Too low and a reviewer stops before its verdict.
+  review: { auto: true, max_turns: 40 },
+  // pr.open: ask before opening a PR, or open it on its own (auto); mode: draft or ready;
+  // autofix: let Claude Code's Auto-fix push fixes to the PR.
+  // required: commits on an unprotected branch with no PR are a capped nudge at Stop.
+  // after_merge: a commit or push on a branch whose PR merged or closed asks (or is denied).
+  pr: { open: "ask", mode: "draft", autofix: false, required: true, after_merge: "ask" },
+  // The orchestrator (stage 2): plan mode first, docs reviewed before code, and a hard
+  // batch budget in dollars, even with a soft tokens.mode.
+  orchestrator: { require_plan_mode: true, review_docs_first: true, max_usd: 15 },
   // vault_path: the central personal vault (absolute; global or local layer only).
   knowledge: { store: "repo", vault_path: "" },
   // saw sanitize: extra names of yours to flag before going public, besides git
@@ -326,12 +325,12 @@ export const DEFAULTS: Table = {
   // Agents this project supports; saw agents check verifies each reads AGENTS.md.
   agents: { enabled: ["claude"] },
   // Workflow event log (.saw/events.jsonl): tier picks, gate blocks/passes,
-  // guard denies/rewrites, budget warnings, review sessions, saw run results.
+  // guard denies/rewrites, budget warnings, signed reviews, saw run results.
   // level: "debug" adds chatty events (format-hook runs), "info" is the normal
   // timeline, "warn" keeps only blocks, denies, failures and budget warnings.
   logging: { enabled: true, level: "info" },
   dashboard: {
-    panels: ["outcomes", "first_pass_rate", "findings_by_category", "rework", "cost_per_task", "promotion_effect", "adoption", "events", "autopilot"],
+    panels: ["outcomes", "first_pass_rate", "findings_by_category", "rework", "cost_per_task", "promotion_effect", "adoption", "events"],
     // saw dashboard --serve: port on 127.0.0.1, and how many recent events the timeline shows.
     port: 4173,
     events_limit: 50,
@@ -366,6 +365,12 @@ export const DEFAULTS: Table = {
     deploy_approval: true,
     no_secrets: true,
     deny: ["rm -rf", "git push --force", "git push -f", "curl | sh"],
+    // A recursive delete (rm -rf, Remove-Item -Recurse, rd /s) is judged by its target
+    // (rm-guard.ts): target, ask (every one asks) or deny (every one is denied).
+    rm_rf: "target",
+    // Hardcoded secrets in edits are denied, and secrets in MCP tool output become
+    // placeholders the guard swaps back in (redact.ts).
+    redact: true,
   },
 };
 
@@ -384,15 +389,17 @@ export const ENUMS: Record<string, string[]> = {
   "trail.mode": ["soft", "hard"],
   "verify.mode": ["soft", "hard"],
   "tdd.mode": ["soft", "hard"],
-  "verify.require_review_evidence": ["off", "agent", "review_session", "signed"],
+  "verify.require_review_evidence": ["off", "agent", "signed"],
   "style.tone": ["normal", "structured", "detailed", "verbose"],
-  "style.mode": ["soft", "hard"],
-  "sessions.mode": ["soft", "hard"],
-  "review_session.mode": ["grill", "audit", "both"],
+  "style.mode": ["soft", "hard", "off"],
+  "pr.open": ["ask", "auto"],
+  "pr.mode": ["draft", "ready"],
+  "pr.after_merge": ["ask", "deny", "off"],
   "models.mode": ["single", "routed"],
   "knowledge.store": ["repo", "vault", "both"],
   "release.flow": ["main", "release-branch"],
   "safety.push": ["never", "ask", "allow"],
+  "safety.rm_rf": ["target", "ask", "deny"],
   "logging.level": ["debug", "info", "warn"],
   "bus.transport": ["fs", "git", "github"],
   "runners.default": ["worktree", "session", "subagent"],
@@ -481,6 +488,7 @@ export const DESCRIPTIONS: Record<string, string> = {
   "branch.base": "The branch tasks branch off and never edit directly. auto detects the repo's default branch.",
   "branch.types": "Prefixes a branch name may use, as in feat/my-change.",
   "branch.enforce_names": "Deny creating or pushing a branch whose name doesn't follow <type>/<description>.",
+  "branch.protected": "Branches changed only through a PR (glob patterns; <default> is branch.base). saw branch allow lets one change through.",
   "branch.fast_forward": "Fetch and fast-forward the branch when a task starts and the tree is clean. Never rebases.",
   "trail.mode": "hard: deny raw grep and cat on source until trail has run in the task, and warn on every prompt while trail is missing.",
   "branch.mode": "Where a task works: a branch, a worktree, or auto (worktree for complex and critical).",
@@ -552,25 +560,21 @@ export const DESCRIPTIONS: Record<string, string> = {
   "style.by_tier.standard": "Word limit for standard tasks. 0 uses max_words.",
   "style.by_tier.complex": "Word limit for complex tasks. 0 uses max_words.",
   "style.by_tier.critical": "Word limit for critical tasks. 0 uses max_words.",
-  "style.mode": "hard: a reply over the limit is blocked. soft: a reminder only.",
-  "sessions.new_per": "Kinds of work that get a fresh session after the last one finished a unit.",
-  "sessions.mode": "hard: block continuing in the old session. soft: a reminder only.",
-  "review_session.enabled": "Run a fresh read-only reviewer session before a PR.",
-  "review_session.when": "Units of work that get a review session.",
-  "review_session.mode": "What the reviewer does: question the plan, audit the diff, or both.",
-  "review_session.budget_by_tier.trivial": "Token budget for the review of a trivial task. 0 skips it.",
-  "review_session.budget_by_tier.standard": "Token budget for the review of a standard task. 0 skips it.",
-  "review_session.budget_by_tier.complex": "Token budget for the review of a complex task. 0 skips it.",
-  "review_session.budget_by_tier.critical": "Token budget for the review of a critical task. 0 skips it.",
-  "autopilot.enabled": "Allow saw autopilot to work through your approved queue, one headless session per item.",
-  "autopilot.queue": "File that holds the approved queue.",
-  "autopilot.per_item_usd": "Most it may spend on one item, in dollars.",
-  "autopilot.max_total_usd": "Most it may spend in one run, in dollars.",
-  "autopilot.max_failures": "Stop after this many failed items.",
-  "autopilot.max_wait": "Longest wait for a usage limit to reset, such as 6h.",
-  "autopilot.resume_on_limit": "Wait and carry on after a usage limit instead of stopping.",
+  "style.mode": "soft: a reply over the limit gets a one-line reminder on the next turn. hard: the limit is restated every turn. Never blocks.",
   "plan.max_usd": "Most saw plan's planning session may spend, in dollars.",
-  "autopilot.auto_approve_tiers": "Tiers whose [proposed] queue items run without your approval: trivial, standard. complex and critical are never auto-approved.",
+  "plan.queue": "File saw plan writes its [proposed] queue items to.",
+  "review.auto": "Start the reviews on their own when an implementor reports done.",
+  "review.max_turns": "Turns each saw agent (reviewers, researcher, implementer) may take before Claude Code stops it (maxTurns). 0 keeps each agent file's own value.",
+  "pr.open": "Opening a PR: ask first, or auto.",
+  "pr.mode": "Open a PR as a draft or ready for review.",
+  "pr.autofix": "Let Claude Code's Auto-fix push fixes to the PR.",
+  "pr.required": "Commits on an unprotected branch that no PR covers get a nudge (capped) before the task counts as done.",
+  "pr.after_merge": "A commit or push on a branch whose PR was merged or closed: ask, deny, or off. Skipped without gh.",
+  "orchestrator.require_plan_mode": "The orchestrator plans in plan mode first.",
+  "orchestrator.review_docs_first": "The orchestrator has the docs reviewed before any code.",
+  "orchestrator.max_usd": "Hard budget for one orchestrated batch, in dollars.",
+  "safety.redact": "Deny hardcoded secrets in edits, and hide secrets in MCP tool output behind placeholders.",
+  "context.force_at": "Share of the window at which saw holds edits until /compact, /clear or saw context continue. 0 is off.",
   "knowledge.store": "Where learnings are kept: in the repo, in your vault, or both.",
   "knowledge.vault_path": "Absolute path of your vault. Set it in the global or only-me layer.",
   "release.names": "Extra names of yours that saw sanitize flags before a repo goes public.",
@@ -613,5 +617,6 @@ export const DESCRIPTIONS: Record<string, string> = {
   "safety.destructive_approval": "Always ask before destructive commands such as git reset --hard.",
   "safety.deploy_approval": "Always ask before deploy commands.",
   "safety.no_secrets": "Block commands that read or copy secrets files.",
-  "safety.deny": "Command fragments that are always blocked.",
+  "safety.deny": "Command fragments that are always blocked (the rm -rf entry is judged by safety.rm_rf).",
+  "safety.rm_rf": "Recursive deletes: target (by what they delete), ask (always ask) or deny (always deny).",
 };

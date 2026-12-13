@@ -3,7 +3,6 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { modelFor, reviewerModels } from "../src/agents";
-import { claudeArgv, itemCap, stopReasons } from "../src/autopilot";
 import { AUTOMATION_PRESET, ENFORCED_MODES, flatten, resolve, taskBudget } from "../src/config";
 import { DEFAULTS, DESCRIPTIONS, ENUMS } from "../src/defaults";
 
@@ -34,10 +33,13 @@ test("automation is a key with auto | assisted | manual, default auto, described
   expect(DESCRIPTIONS.automation).toBeTruthy();
 });
 
-test("auto turns the hard modes, task opening and parallel sessions on, and says the preset set them", () => {
+// Plan 15 Part I: auto keeps only verify.mode hard; the other modes nudge.
+test("auto turns verify hard, task opening and parallel sessions on, and says the preset set them", () => {
   const r = layers();
   const flat = flatten(r.config);
-  for (const key of ENFORCED_MODES) expect(flat[key]).toBe("hard");
+  expect(flat["verify.mode"]).toBe("hard");
+  for (const key of ENFORCED_MODES.filter((k) => k !== "verify.mode")) expect(flat[key]).toBe("soft");
+  expect(flat["context.force_at"]).toBe(0.9);
   expect(flat["routing.auto"]).toBe("start");
   expect(flat["features.parallel_sessions"]).toBe(true);
   expect(r.sources["verify.mode"]).toBe("automation=auto");
@@ -94,31 +96,6 @@ test("budgets: a USD cap per tier, a daily cap and a turn cap, all described", (
   expect(taskBudget(layers('automation = "assisted"').config, "critical")).toEqual({ usd: 0, turns: 0 });
   expect(taskBudget(layers().config, "critical")).toEqual({ usd: 30, turns: 200 });
 });
-
-test("autopilot caps an item at its tier's budget and stops at the daily cap", () => {
-  const c = layers('[autopilot]\nper_item_usd = 10\n').config;
-  expect(itemCap(c, { status: "approved", slug: "a", text: "", tier: "trivial" })).toEqual({ usd: 1, turns: 200 });
-  expect(itemCap(c, { status: "approved", slug: "a", text: "" })).toEqual({ usd: 5, turns: 200 });
-  expect(claudeArgv("id", 1, false, "main", 200)).toContain("--max-turns");
-  expect(claudeArgv("id", 1, false, "main")).not.toContain("--max-turns");
-  const dir = mkdtempSync(join(tmpdir(), "saw-daily-"));
-  const today = new Date().toISOString();
-  require("node:fs").mkdirSync(join(dir, ".saw"));
-  writeFileSync(join(dir, ".saw", "metrics.jsonl"), JSON.stringify({ kind: "autopilot", at: today, item: "x", outcome: "pr", cost_usd: 60 }) + "\n");
-  const reasons = stopReasons(dir, flattenToConfig(c, { "autopilot.enabled": true }), { spent_usd: 0, failures: 0, done: {} }, []);
-  expect(reasons.join("\n")).toContain("budgets.daily_usd");
-});
-
-function flattenToConfig(c: ReturnType<typeof layers>["config"], extra: Record<string, unknown>) {
-  const copy = JSON.parse(JSON.stringify(c));
-  for (const [k, v] of Object.entries(extra)) {
-    const parts = k.split(".");
-    let node = copy;
-    for (const p of parts.slice(0, -1)) node = node[p];
-    node[parts.at(-1)!] = v;
-  }
-  return copy;
-}
 
 test("auto pairs models by tier: sonnet implements and opus reviews up to standard, opus both above, plus a sonnet second opinion on critical", () => {
   const c = layers().config;

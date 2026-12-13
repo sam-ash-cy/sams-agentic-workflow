@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolve } from "../src/config";
-import { effectiveStyle, lastReply, proseWords, styleCheck, styleLine } from "../src/style";
+import { effectiveStyle, lastReply, proseWords, styleCheck, styleNudge, styleLine } from "../src/style";
 import { startTask } from "../src/task";
 import { run } from "../src/main";
 
@@ -51,20 +51,16 @@ test("the last reply is every assistant text after the latest user prompt", () =
   expect(lastReply(join(dir, "missing.jsonl"))).toBeUndefined();
 });
 
-test("soft mode warns over the cap and is silent under it", () => {
+test("an overrun is saved for the next turn, never shown or blocked (style-nudge.test.ts)", () => {
   const { dir, config } = setup();
   expect(styleCheck(dir, config, { transcript_path: transcript(dir, [words(200)]) })).toBeUndefined();
-  const out = styleCheck(dir, config, { transcript_path: transcript(dir, [words(200), words(100)]) });
-  expect(out?.systemMessage).toContain("300 words of prose; the cap is 250");
-  expect(out?.decision).toBeUndefined();
+  expect(styleCheck(dir, config, { transcript_path: transcript(dir, [words(200), words(100)]) })).toBeUndefined();
+  expect(JSON.stringify(styleNudge(dir, config))).toContain("300/250 words");
 });
 
-test("hard mode blocks once for a rewrite, then lets the stop through", () => {
+test("hard mode never blocks either", () => {
   const { dir, config } = setup('[style]\nmode = "hard"\n');
-  const path = transcript(dir, [words(300)]);
-  expect(styleCheck(dir, config, { transcript_path: path })).toMatchObject({ decision: "block" });
-  expect(styleCheck(dir, config, { transcript_path: path, stop_hook_active: true })?.decision).toBeUndefined();
-  expect(styleCheck(dir, config, { last_assistant_message: "short" })).toBeUndefined();
+  expect(styleCheck(dir, config, { transcript_path: transcript(dir, [words(300)]) })).toBeUndefined();
 });
 
 test("the feature flag turns the hook off", () => {

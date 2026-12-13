@@ -19,7 +19,7 @@ The words saw uses, in plain terms. Each links to where it's covered in full.
 | **automation** | One setting that sets how strict everything is. `auto` (the v2 default) makes every rule block; `assisted` keeps the 1.x soft defaults; `manual` also stops tasks opening from your prompt. [Automation](FEATURES.md#automation-v2-defaults) |
 | **hard / soft** | How a rule acts. `hard` blocks; `soft` warns and lets the agent carry on. |
 | **layer** | Where a setting lives: global (`~/.saw/config.toml`), project (`workflow.toml`, committed), or local (`workflow.local.toml`, just you). Later layers win, but a committed `workflow.toml` can only tighten guardrails. [Scopes](COMMANDS.md#scopes) |
-| **profile** | A ready-made set of settings: `solo`, `team`, `strict`, `autopilot`. `saw profile apply <name>`. [Profiles](COMMANDS.md#profiles) |
+| **profile** | A ready-made set of settings: `solo`, `team`, `strict`. `saw profile apply <name>`. [Profiles](COMMANDS.md#profiles) |
 | **Trail** | A required tool that maps your code so the agent looks things up instead of reading whole files. `saw init` builds its index and `saw doctor --fix` repairs it. [Trail](../README.md#trail) |
 | **handoff** | A note the agent writes so a fresh session can carry on (`saw resume`). |
 | **mod** | An optional add-on plugin, such as `dashboard-pane` or `prompt-band`. [Mods](FEATURES.md#mods) |

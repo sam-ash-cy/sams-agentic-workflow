@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULTS } from "../src/defaults";
-import type { Session } from "../src/autopilot";
+import type { Session } from "../src/headless";
 import { cycles, maxUsd, outsideDocs, parsePlanItems, plan, planArgv, planBrief, renderItem, revertApprovals, validateQueue, type PlanDeps } from "../src/plan";
 
 const GOOD = `# Queue

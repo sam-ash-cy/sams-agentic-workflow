@@ -56,11 +56,11 @@ test("with no tier events, finished tasks from metrics count", () => {
 test("the dashboard shows the adoption card when the panel is on, escaped", () => {
   const evil = ev("2026-11-01T10:06:00Z", "task.unverified", "x", { reason: "<script>" });
   const a = adoption([...events, evil], []);
-  const html = renderHtml([], ["adoption"], [], [], new Date(), [], false, a);
+  const html = renderHtml([], ["adoption"], [], new Date(), [], false, a);
   expect(html).toContain("<h2>Adoption</h2>");
   expect(html).toContain("67%");
   expect(html).not.toContain("<script>");
-  expect(renderHtml([], ["outcomes"], [], [], new Date(), [], false, a)).not.toContain("<h2>Adoption</h2>");
+  expect(renderHtml([], ["outcomes"], [], new Date(), [], false, a)).not.toContain("<h2>Adoption</h2>");
 });
 
 test("adoption --features counts triggers per feature and mod, rarest first, and splits out the unmeasurable", () => {

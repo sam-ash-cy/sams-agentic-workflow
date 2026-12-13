@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { flatten, resolve } from "../src/config";
 import { guardCommand } from "../src/guard";
-import { syncBranchTypes, syncPermissionRules } from "../src/sync-rules";
+import { OVERRIDE_RULES, syncBranchTypes, syncPermissionRules } from "../src/sync-rules";
 
 let saved: string | undefined;
 beforeEach(() => {
@@ -51,12 +51,12 @@ test("on a feature branch commit and push run; force is denied; a PR asks", () =
   expect(guardCommand(config, 'gh pr create --title "x"', cwd)?.decision).toBe("ask");
 });
 
-test("the base branch asks, for commits and pushes alike", () => {
+test("the base branch is protected: commits and pushes there are denied (branch.protected)", () => {
   const { cwd, config } = repo("main");
-  expect(guardCommand(config, 'git commit -m "x"', cwd)?.decision).toBe("ask");
-  expect(guardCommand(config, "git push origin main", cwd)?.decision).toBe("ask");
+  expect(guardCommand(config, 'git commit -m "x"', cwd)?.decision).toBe("deny");
+  expect(guardCommand(config, "git push origin main", cwd)?.decision).toBe("deny");
   const feat = repo();
-  expect(guardCommand(feat.config, "git push origin HEAD:main", feat.cwd)?.decision).toBe("ask");
+  expect(guardCommand(feat.config, "git push origin HEAD:main", feat.cwd)?.decision).toBe("deny");
 });
 
 test("a committed safety.push still wins over the auto default", () => {
@@ -81,7 +81,8 @@ test("saw sync writes the allow, ask and deny rules, and takes back only its own
   expect(r.changed).toBe(true);
   const p = JSON.parse(readFileSync(path, "utf8")).permissions;
   expect(p.allow).toEqual(["Bash(git commit:*)", "Bash(git push:*)"]);
-  expect(p.ask).toEqual(["Bash(gh pr create:*)"]);
+  // Plan 15 Part G: the owner overrides always ask.
+  expect(p.ask).toEqual(["Bash(gh pr create:*)", ...OVERRIDE_RULES]);
   expect(p.deny).toContain("Bash(git push --force:*)");
   expect(p.deny).toContain("Bash(gh pr merge:*)");
   expect(syncPermissionRules(path, track, config).changed).toBe(false);

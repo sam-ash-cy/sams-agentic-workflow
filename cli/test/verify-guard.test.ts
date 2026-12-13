@@ -16,7 +16,8 @@ const HARD = '[routing]\nmode = "hard"\n[verify]\nmode = "hard"\n';
 // Hard is opt-in; these tests exercise it unless they pass their own toml.
 function config(toml = HARD + CHECKS): ReturnType<typeof resolve>["config"] {
   const dir = mkdtempSync(join(tmpdir(), "saw-vg-"));
-  writeFileSync(join(dir, "workflow.toml"), toml);
+  // These repos commit on main: branch.protected is another guard's, tested in protected-branch.test.ts.
+  writeFileSync(join(dir, "workflow.toml"), `${toml}\n[branch]\nprotected = []\n`);
   const none = join(dir, "none.toml");
   return resolve(dir, {}, { global: none, project: none, local: join(dir, "workflow.toml") }).config;
 }
@@ -171,7 +172,7 @@ test("stale tasks: another session's task denies edits in hard mode until resume
   expect(routingEdit(c, f, cwd, undefined)).toBeUndefined();
   const v = routingEdit(c, f, cwd, "s2");
   expect(v?.decision).toBe("deny");
-  expect(v?.reason).toContain("saw resume");
+  expect(v?.reason).toContain("saw task adopt");
   expect(v?.reason).toContain("saw task end --reason");
   expect(decision(guardHook(c, { tool_name: "Edit", session_id: "s2", tool_input: { file_path: f } }, cwd))).toBe("deny");
   expect(routingEdit(config('[routing]\nmode = "soft"\n'), f, cwd, "s2")).toBeUndefined();
@@ -249,7 +250,7 @@ test("session-start tells the agent and user about a stale task and an unverifie
   expect(start("s1")).not.toContain("another session");
   const out = JSON.parse(start("s2")) as { systemMessage: string; hookSpecificOutput: { additionalContext: string } };
   expect(out.systemMessage).toContain("belongs to another session");
-  expect(out.hookSpecificOutput.additionalContext).toContain("saw resume");
+  expect(out.hookSpecificOutput.additionalContext).toContain("saw task adopt");
   expect(run(["task", "end", "--reason", "abandoned"], cwd)).toBe(0);
   expect(start("s3")).toContain("closed Not verified");
   expect(start("s3")).not.toContain("closed Not verified");

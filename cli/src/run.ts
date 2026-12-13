@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { inside } from "./config";
 import type { Table } from "./defaults";
 import { failingTests, priorFailures, recordFailures } from "./failures";
-import { currentTask, recordCheck } from "./task";
+import { currentTask, markRunning, recordCheck } from "./task";
 
 const gitExecPath = (): string | undefined => {
   try {
@@ -95,7 +95,14 @@ export function runCheck(cwd: string, config: Table, name: string, opts: { chang
   // One syntax everywhere: checks are written for sh (CI runs them on Linux). Windows
   // finds Git for Windows' sh even when PATH lacks it, and falls back to cmd only without one.
   const shell = shellFor(command, findSh());
-  const proc = Bun.spawnSync(shell, { cwd, stdout: "pipe", stderr: "pipe" });
+  // In flight: the Stop gate lets the agent stop quietly while this runs.
+  const done = markRunning(cwd, name);
+  let proc: ReturnType<typeof Bun.spawnSync>;
+  try {
+    proc = Bun.spawnSync(shell, { cwd, stdout: "pipe", stderr: "pipe" });
+  } finally {
+    done();
+  }
   const text = proc.stdout.toString() + proc.stderr.toString();
   const code = proc.exitCode ?? 1;
 

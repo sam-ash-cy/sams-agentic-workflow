@@ -118,7 +118,7 @@
         },
         "advisor": {
           "type": "boolean",
-          "default": true
+          "default": false
         },
         "task_skills": {
           "type": "boolean",
@@ -156,14 +156,15 @@
           "type": "array",
           "default": [
             "mattpocock-skills:grilling",
-            "engineering:architecture"
+            "mattpocock-skills:codebase-design",
+            "mattpocock-skills:domain-modeling"
           ]
         },
         "foundation": {
           "type": "array",
           "default": [
-            "engineering:system-design",
-            "mattpocock-skills:codebase-design"
+            "mattpocock-skills:codebase-design",
+            "mattpocock-skills:domain-modeling"
           ]
         },
         "design": {
@@ -177,22 +178,20 @@
         "feature": {
           "type": "array",
           "default": [
-            "mattpocock-skills:tdd",
-            "engineering:testing-strategy"
+            "mattpocock-skills:tdd"
           ]
         },
         "integration": {
           "type": "array",
           "default": [
             "api-design-rules",
-            "engineering:testing-strategy"
+            "mattpocock-skills:tdd"
           ]
         },
         "debug": {
           "type": "array",
           "default": [
-            "mattpocock-skills:diagnosing-bugs",
-            "engineering:debug"
+            "mattpocock-skills:diagnosing-bugs"
           ]
         },
         "spike": {
@@ -205,14 +204,12 @@
         "hardening": {
           "type": "array",
           "default": [
-            "appsec-review",
-            "engineering:tech-debt"
+            "appsec-review"
           ]
         },
         "audit": {
           "type": "array",
           "default": [
-            "engineering:code-review",
             "appsec-review"
           ]
         }
@@ -524,6 +521,13 @@
         "fast_forward": {
           "type": "boolean",
           "default": false
+        },
+        "protected": {
+          "type": "array",
+          "default": [
+            "<default>",
+            "release/*"
+          ]
         }
       }
     },
@@ -950,7 +954,6 @@
           "enum": [
             "off",
             "agent",
-            "review_session",
             "signed"
           ]
         },
@@ -1051,6 +1054,10 @@
           "type": "number",
           "default": 0.85
         },
+        "force_at": {
+          "type": "number",
+          "default": 0
+        },
         "autocompact": {
           "type": "string",
           "default": "inherit",
@@ -1133,117 +1140,9 @@
           "default": "soft",
           "enum": [
             "soft",
-            "hard"
+            "hard",
+            "off"
           ]
-        }
-      }
-    },
-    "sessions": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "new_per": {
-          "type": "array",
-          "default": [
-            "phase",
-            "stage",
-            "feature"
-          ]
-        },
-        "mode": {
-          "type": "string",
-          "default": "soft",
-          "enum": [
-            "soft",
-            "hard"
-          ]
-        }
-      }
-    },
-    "review_session": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "enabled": {
-          "type": "boolean",
-          "default": false
-        },
-        "when": {
-          "type": "array",
-          "default": [
-            "feature",
-            "phase",
-            "stage"
-          ]
-        },
-        "mode": {
-          "type": "string",
-          "default": "both",
-          "enum": [
-            "grill",
-            "audit",
-            "both"
-          ]
-        },
-        "budget_by_tier": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "trivial": {
-              "type": "number",
-              "default": 0
-            },
-            "standard": {
-              "type": "number",
-              "default": 40000
-            },
-            "complex": {
-              "type": "number",
-              "default": 80000
-            },
-            "critical": {
-              "type": "number",
-              "default": 150000
-            }
-          }
-        }
-      }
-    },
-    "autopilot": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "enabled": {
-          "type": "boolean",
-          "default": false
-        },
-        "queue": {
-          "type": "string",
-          "default": "docs/plans/queue.md"
-        },
-        "per_item_usd": {
-          "type": "number",
-          "default": 5
-        },
-        "max_total_usd": {
-          "type": "number",
-          "default": 30
-        },
-        "max_failures": {
-          "type": "number",
-          "default": 2
-        },
-        "max_wait": {
-          "type": "string",
-          "default": "6h"
-        },
-        "resume_on_limit": {
-          "type": "boolean",
-          "default": true
-        },
-        "auto_approve_tiers": {
-          "type": "array",
-          "default": []
         }
       }
     },
@@ -1254,6 +1153,81 @@
         "max_usd": {
           "type": "number",
           "default": 3
+        },
+        "queue": {
+          "type": "string",
+          "default": "docs/plans/queue.md"
+        }
+      }
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "auto": {
+          "type": "boolean",
+          "default": true
+        },
+        "max_turns": {
+          "type": "number",
+          "default": 40
+        }
+      }
+    },
+    "pr": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "open": {
+          "type": "string",
+          "default": "ask",
+          "enum": [
+            "ask",
+            "auto"
+          ]
+        },
+        "mode": {
+          "type": "string",
+          "default": "draft",
+          "enum": [
+            "draft",
+            "ready"
+          ]
+        },
+        "autofix": {
+          "type": "boolean",
+          "default": false
+        },
+        "required": {
+          "type": "boolean",
+          "default": true
+        },
+        "after_merge": {
+          "type": "string",
+          "default": "ask",
+          "enum": [
+            "ask",
+            "deny",
+            "off"
+          ]
+        }
+      }
+    },
+    "orchestrator": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "require_plan_mode": {
+          "type": "boolean",
+          "default": true
+        },
+        "review_docs_first": {
+          "type": "boolean",
+          "default": true
+        },
+        "max_usd": {
+          "type": "number",
+          "default": 15
         }
       }
     },
@@ -1339,8 +1313,7 @@
             "cost_per_task",
             "promotion_effect",
             "adoption",
-            "events",
-            "autopilot"
+            "events"
           ]
         },
         "port": {
@@ -1566,6 +1539,19 @@
             "git push -f",
             "curl | sh"
           ]
+        },
+        "rm_rf": {
+          "type": "string",
+          "default": "target",
+          "enum": [
+            "target",
+            "ask",
+            "deny"
+          ]
+        },
+        "redact": {
+          "type": "boolean",
+          "default": true
         }
       }
     }

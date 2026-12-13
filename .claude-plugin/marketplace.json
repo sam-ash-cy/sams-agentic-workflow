@@ -7,7 +7,7 @@
     {
       "name": "sams-agentic-workflow",
       "source": "./",
-      "version": "2.0.0-beta.4",
+      "version": "2.0.0-beta.5",
       "description": "Make your coding agent prove it's done: risk-tiered routing, a gate that blocks 'done' until checks pass, hook-enforced guardrails, token budgets and evidence-driven retros. 45+ features, each switchable globally or per project.",
       "category": "development",
       "homepage": "https://github.com/sam-ash-cy/sams-agentic-workflow",
@@ -32,54 +32,14 @@
       "description": "Matt Pocock's engineering skills (MIT), pinned at the commit in deps.lock.toml: grilling, tdd and more."
     },
     {
-      "name": "engineering",
-      "source": {
-        "source": "git-subdir",
-        "url": "https://github.com/anthropics/knowledge-work-plugins.git",
-        "path": "engineering",
-        "sha": "2574e29377c7173d0cecffef29a6ecbd7f8ccb5d"
-      },
-      "description": "Anthropic's engineering plugin (Apache-2.0), pinned at the commit in deps.lock.toml: documentation (the docs step, features.docs_step), code-review, architecture and more. Its MCP connectors stay off until you authorize them."
-    },
-    {
-      "name": "render",
-      "source": "./mods/render",
-      "description": "saw mod: themed rendering of replies (tables, code, mermaid, charts), based on prismantis (MIT). Terminal claude, Claude Code >= 2.1.287."
-    },
-    {
-      "name": "context-guard",
-      "source": "./mods/context-guard",
-      "description": "saw mod: context-guard."
-    },
-    {
-      "name": "context-saver",
-      "source": "./mods/context-saver",
-      "description": "saw mod: context-saver."
-    },
-    {
-      "name": "guardrail-hook",
-      "source": "./mods/guardrail-hook",
-      "description": "saw mod: guardrail-hook."
-    },
-    {
-      "name": "pre-pr-gate",
-      "source": "./mods/pre-pr-gate",
-      "description": "saw mod: pre-pr-gate."
+      "name": "saw-org",
+      "source": "./plugins/saw-org",
+      "description": "saw org module (ADR 0005): the org skill for roles, teams and the message bus. Optional; the core lifecycle works without it."
     },
     {
       "name": "prompt-band",
       "source": "./mods/prompt-band",
       "description": "saw mod: prompt-band."
-    },
-    {
-      "name": "secrets-redactor",
-      "source": "./mods/secrets-redactor",
-      "description": "saw mod: keeps secrets out of the model's context."
-    },
-    {
-      "name": "trail-nudge",
-      "source": "./mods/trail-nudge",
-      "description": "saw mod: trail-nudge."
     },
     {
       "name": "dashboard-pane",

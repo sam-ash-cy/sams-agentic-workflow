@@ -11,6 +11,7 @@ import { transcriptTokens } from "./metrics";
 import { currentTask, isSawProject, openProvisional, startTask } from "./task";
 import { fastForward, fastForwardOn } from "./branch";
 import { classify } from "./auto-route";
+import { updateHold } from "./context-hold";
 
 // With no task open, routing depends on the agent picking the router skill
 // among every other skill it has, so say it on each prompt until a task opens.
@@ -138,9 +139,14 @@ interface HookInput {
 // Returns the hook's JSON output, or undefined to say nothing.
 export function contextHook(cwd: string, config: Table, input: HookInput): Record<string, unknown> | undefined {
   const features = (config.features ?? {}) as Record<string, boolean>;
-  if (!features.compact_nudge || !input.transcript_path) return undefined;
+  if (!input.transcript_path) return undefined;
   const tokens = contextTokens(input.transcript_path);
   if (tokens === undefined) return undefined;
+  // context.force_at holds the session whatever compact_nudge says (context-hold.ts).
+  const window = ((config.context ?? {}) as { window_tokens?: number }).window_tokens || 200000;
+  const held = updateHold(cwd, config, input.session_id ?? "unknown", tokens / window);
+  if (held) return { systemMessage: `saw: ${held}`, hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: `[saw context] ${held}` } };
+  if (!features.compact_nudge) return undefined;
 
   const statePath = join(cwd, ".saw", "context.json");
   const raw = readIfExists(statePath);

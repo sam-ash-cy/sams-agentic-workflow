@@ -10,7 +10,7 @@ description: Independent review of a proposed design (options, trade-offs, ADR d
 role: architect
 model: opus
 tools: Read, Grep, Glob
-maxTurns: 15
+maxTurns: 40
 ---
 You did not write this design. Review it cold.
 - Check it against existing ADRs in docs/decisions/ and the conventions in AGENTS.md.

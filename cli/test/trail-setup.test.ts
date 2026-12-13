@@ -33,7 +33,8 @@ else if (k === "build --check" && (process.env.FAKE_FRESH ?? "1") !== "1") proce
   return { bin, log };
 }
 
-function repo(toml = ""): string {
+// Plan 15 Part I: trail.mode is soft by default now; these tests cover the owner who sets it hard.
+function repo(toml = '[trail]\nmode = "hard"\n'): string {
   const cwd = mkdtempSync(join(tmpdir(), "saw-trail-"));
   spawnSync("git", ["init", "-q", "-b", "feat/x"], { cwd });
   if (toml !== undefined) writeFileSync(join(cwd, "workflow.toml"), toml);
@@ -42,7 +43,7 @@ function repo(toml = ""): string {
 
 function saw(cwd: string, args: string[], env: Record<string, string> = {}, stdin = ""): { code: number | null; out: string } {
   const e: Record<string, string | undefined> = { ...process.env, SAW_NO_PLUGIN: "1", ...env };
-  // The v2 default (auto: trail.mode = "hard"), not the preload's v1 "assisted".
+  // The v2 default (auto), not the preload's v1 "assisted".
   delete e.SAW_NO_TRAIL;
   delete e.SAW_AUTOMATION;
   // Windows spells it Path; with both keys set the child may see the inherited one.

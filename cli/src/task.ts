@@ -5,13 +5,14 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { prNudge } from "./protected-branch";
+import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { Table } from "./defaults";
 import { statePath as sessionFile } from "./session-state";
 import { advisorModel } from "./skills";
 import { branchSettings } from "./branch";
-import { readReviews, reportVerdict, reviewBudget, signatureValid, type ReviewSettings } from "./review-session";
+import { keyedDigest, reportVerdict, sameDigest } from "./signing-key";
 import { DATA, reviewCap, REVIEW_CHECKS, REVIEWER_CHECKS, reviewerAdvice, reviewersToRun, reviewRounds, runningReviewers, waivedReviews, selectReviewers, SENSITIVE, signedMode, signedVerdict, type Reviewers } from "./signed-review";
 
 export const TIERS = ["trivial", "standard", "complex", "critical"] as const;
@@ -229,7 +230,7 @@ export function staleTask(cwd: string, sessionId: string | undefined): Task | un
 }
 
 export const staleMessage = (task: Task): string =>
-  `an open ${task.tier}/${task.playbook} task (started ${task.started.slice(0, 16).replace("T", " ")}) belongs to another session: run \`saw resume\` to pick it up, or \`saw task end --reason "<why>"\` to close it`;
+  `an open ${task.tier}/${task.playbook} task (started ${task.started.slice(0, 16).replace("T", " ")}) belongs to another session: run \`saw task adopt\` to take it over (you approve it), or \`saw task end --reason "<why>"\` to close it`;
 
 export interface UnverifiedExit {
   label: string;
@@ -366,7 +367,7 @@ export function taskSteps(config: Table, tier: string, playbook = "feature"): st
   if (features.unslop && playbook === "design") steps.push("unslop polish pass before screenshots");
   const delivers = DELIVERS.includes(playbook);
   if (features.living_docs && !delivers && SURFACE_PLAYBOOKS.includes(playbook)) steps.push("living docs: if this changes commands, settings or APIs: update docs/reference/ (and glossary.md / conventions.md / learnings/ where they're affected)");
-  if (features.docs_step && delivers) steps.push("docs step: engineering:documentation in the Diataxis split (tutorial, how-to, reference, explanation); mattpocock-skills:writing-for-agents for AGENTS.md, CLAUDE.md and skill files" +
+  if (features.docs_step && delivers) steps.push("docs step: write the docs in the Diataxis split (tutorial, how-to, reference, explanation; /docs-setup-or-review replaces this step in plan 15 stage 3); mattpocock-skills:writing-for-agents for AGENTS.md, CLAUDE.md and skill files" +
     (taskChecks(config, tier, playbook).includes("docs") ? "; then saw task record docs pass --note \"<files>\" (or --note \"none needed: <why>\")" : ""));
   if (features.brag && delivers) steps.push("optional after the PR merges: a launch video with the brag skill");
   if (taskChecks(config, tier, playbook).includes("advisor")) {
@@ -384,10 +385,6 @@ export function taskSteps(config: Table, tier: string, playbook = "feature"): st
   const triggered = (audit.triggers ?? []).some((t) => t === tier || t === playbook);
   if (features.audit && triggered && audit.auditors?.length) {
     steps.push(`audit: ${audit.auditors.join(", ")} (≤${audit.token_budget} tokens each; findings in one list)`);
-  }
-  const review = (config.review_session ?? {}) as ReviewSettings;
-  if (review.enabled && reviewBudget(config, tier) > 0 && review.when?.length) {
-    steps.push(`review session for a ${review.when.join("/")} unit before the PR: saw review-session run (${review.mode}, ≤${reviewBudget(config, tier)} tokens); fix or answer each finding`);
   }
   return steps;
 }
@@ -616,7 +613,6 @@ export function reviewEvidence(
   if (mode === "off" || mode === "signed" || status === "fail" || !EVIDENCE_CHECKS.includes(check)) return {};
   const rel = (p: string): string => relative(cwd, p).replaceAll("\\", "/");
   if (reportFlag !== undefined) {
-    if (mode !== "agent") return { problem: `verify.require_review_evidence is review_session: only a saw review-session report counts, not --report` };
     const full = resolve(cwd, reportFlag);
     const r = relative(join(cwd, ".saw", "reviews"), full);
     if (!r || r.startsWith("..") || isAbsolute(r)) return { problem: `--report must be a file under .saw/reviews/ (got ${reportFlag})` };
@@ -641,16 +637,7 @@ export function reviewEvidence(
     if (verdict !== "pass") return { problem: `--report ${reportFlag} ${verdict ? "has verdict: fail" : "has no verdict: line"}, so it can't back a pass` };
     return { report: rel(full) };
   }
-  // The latest finished review session since the task started decides. Under
-  // review_session only one saw spawned counts, proven by its signature: a
-  // `review-session record`ed file, or a line written into reviews.jsonl by
-  // hand, is as self-attested as --report.
-  const latest = readReviews(cwd).filter((r) => r.at >= task.started && r.verdict && (mode === "agent" || (r.how === "ran" && signatureValid(cwd, r)))).pop();
-  if (latest?.verdict === "pass") return { report: rel(resolve(cwd, latest.report)) };
-  const how = mode === "agent"
-    ? "run saw review-session run, or save the reviewer agent's report under .saw/reviews/ and pass it with --report <file>"
-    : "run saw review-session run";
-  return { problem: `verify.require_review_evidence is ${mode}: ${latest ? "the latest review session for this task has verdict: fail" : "no review report from this task backs this pass"}; ${how}` };
+  return { problem: `verify.require_review_evidence is ${mode}: no review report from this task backs this pass; save the reviewer agent's report under .saw/reviews/ and pass it with --report <file>` };
 }
 
 // `saw task report`: the verification section of a PR description.
@@ -991,7 +978,11 @@ function gateOnce(
   // status still shows in saw task status and the status file, and verify.mode = hard still holds commits.
   if (task.provisional && ((config.routing ?? {}) as { mode?: string }).mode !== "hard") return undefined;
   if (s.floor) return { decision: "block", reason: `Tier too low: ${s.floor}.` };
-  if (s.label === "Verified") return undefined;
+  if (s.label === "Verified") {
+    // pr.required: a nudge, at most twice a task (protected-branch.ts prNudge).
+    const owed = prNudge(cwd, config, task.started);
+    return owed ? { decision: "block", reason: `${task.tier} task is Verified. ${owed}, or say why not.` } : undefined;
+  }
   // Reviews past verify.max_review_rounds don't hold the session: the commit asks the owner.
   if (onlyCapped(s)) return undefined;
   // Debugging is phased in when needed: a check failing twice means guessing has stopped working.
@@ -1020,6 +1011,78 @@ function gateOnce(
 }
 
 export const gate = (...a: Parameters<typeof gateOnce>): ReturnType<typeof gateOnce> => withGitMemo(() => gateOnce(...a));
+
+// saw run's in-flight marker: .saw/running/<check>.json, written before the command and
+// removed after it. A marker whose process is gone, or older than 6 hours, doesn't count.
+const runningDir = (cwd: string): string => join(dir(cwd), "running");
+export function markRunning(cwd: string, name: string): () => void {
+  const file = join(runningDir(cwd), `${name.replace(/[^\w.-]/g, "_")}.json`);
+  try {
+    mkdirSync(runningDir(cwd), { recursive: true });
+    // Signed with the saw-home key, so a marker a tool forges (any live pid) doesn't count.
+    const at = new Date().toISOString();
+    writeFileSync(file, JSON.stringify({ pid: process.pid, at, sig: keyedDigest(`running:${name}:${process.pid}:${at}`, true) }) + "\n");
+  } catch {
+    // No .saw folder to write in: the gate just won't know.
+  }
+  return () => rmSync(file, { force: true });
+}
+
+export function runInFlight(cwd: string, now = Date.now()): string[] {
+  if (!existsSync(runningDir(cwd))) return [];
+  const alive = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (e) {
+      return (e as NodeJS.ErrnoException).code === "EPERM";
+    }
+  };
+  return readdirSync(runningDir(cwd)).filter((f) => f.endsWith(".json")).filter((f) => {
+    try {
+      const m = JSON.parse(readFileSync(join(runningDir(cwd), f), "utf8")) as { pid?: number; at?: string; sig?: string };
+      const age = now - Date.parse(m.at ?? "");
+      const signed = sameDigest(m.sig, keyedDigest(`running:${f.replace(/\.json$/, "")}:${m.pid}:${m.at}`, false));
+      return signed && typeof m.pid === "number" && alive(m.pid) && age >= 0 && age < 6 * 3600 * 1000;
+    } catch {
+      return false;
+    }
+  }).map((f) => f.replace(/\.json$/, ""));
+}
+
+// The Stop hook's answer. A block that repeats an unchanged one (same task, status and
+// working tree) lets the agent stop with a one-line status instead of re-sending the list,
+// and a saw run still in flight lets it stop quietly. Any change blocks again; commit,
+// push and PR still need Verified (the guard).
+export function stopGate(
+  cwd: string,
+  config: Table,
+  hookInput: Parameters<typeof gateOnce>[2],
+  out: { status?: Status } = {},
+): { decision: "block"; reason: string } | { systemMessage: string } | undefined {
+  const block = gate(cwd, config, hookInput, out);
+  const task = currentTask(cwd);
+  const s = out.status;
+  if (!block || !task || !s) return block;
+  if (runInFlight(cwd).length) return undefined;
+  const print = JSON.stringify([task.started, task.tier, s.label, [...s.missing].sort(), [...s.failed].sort(), s.floor ?? "", Object.entries(treeFingerprint(cwd) ?? {}).sort()]);
+  const file = join(dir(cwd), "stop-block.json");
+  let last: string | undefined;
+  try {
+    const rec = JSON.parse(readFileSync(file, "utf8")) as { print?: string; sig?: string };
+    // Signed, so a forged record can't turn a block into a message.
+    if (sameDigest(rec.sig, keyedDigest(`stop:${rec.print}`, false))) last = rec.print;
+  } catch {
+    // first block
+  }
+  if (last === print) return { systemMessage: `saw: ${task.tier} task is still ${s.label} (${statusProblems(s)}); nothing changed since the last stop.` };
+  try {
+    writeFileSync(file, JSON.stringify({ print, sig: keyedDigest(`stop:${print}`, true) }) + "\n");
+  } catch {
+    // unwritable: block every time, as before
+  }
+  return block;
+}
 
 export function repeatedFailures(cwd: string, task: Task): string[] {
   const counts = new Map<string, number>();

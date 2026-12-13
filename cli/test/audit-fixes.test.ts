@@ -19,9 +19,11 @@ function setup(toml = ""): { dir: string; config: ReturnType<typeof resolve>["co
 test("guard denies the deny-list and push=never, asks for ask actions, allows the rest", () => {
   const { config } = setup();
   expect(guardCommand(config, "rm   -rf /")?.decision).toBe("deny");
-  expect(guardCommand(config, "rm -fr build")?.decision).toBe("deny");
-  expect(guardCommand(config, "rm -r -f build")?.decision).toBe("deny");
-  expect(guardCommand(config, "rm --recursive --force build")?.decision).toBe("deny");
+  // safety.rm_rf = "target": outside a git repo saw can't tell what is tracked, so it asks.
+  expect(guardCommand(config, "rm -fr build")?.decision).toBe("ask");
+  expect(guardCommand(config, "rm -r -f build")?.decision).toBe("ask");
+  expect(guardCommand(config, "rm --recursive --force build")?.decision).toBe("ask");
+  expect(guardCommand(config, "rm --recursive --force ..")?.decision).toBe("deny");
   expect(guardCommand(config, "rm -r build")).toBeUndefined();
   expect(guardCommand(config, "git push origin main")?.decision).toBe("deny");
   expect(guardCommand(config, "git commit -m x")?.decision).toBe("ask");

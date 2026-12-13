@@ -1,0 +1,25 @@
+# ~/.saw/config.toml: your own saw settings, for every repo. Written once by the bootstrap
+# and never overwritten. Every line below is a commented default: uncomment one to change it.
+# A project's committed workflow.toml can only tighten the guarded ones; this file and
+# workflow.local.toml can loosen them. `saw config show --layers` shows where each value comes from.
+
+# automation = "auto"            # auto | assisted | manual
+
+[verify]
+# mode = "hard"                  # hold commits and PRs until the task is Verified
+# require_review_evidence = "signed"
+
+[context]
+# suggest_compact_at = [0.7]     # suggest /compact at this share of the window
+# force_at = 0.9                 # hold edits until /compact, /clear or saw context continue (0 = off)
+
+[pr]
+# open = "ask"                   # ask | auto
+# mode = "draft"                 # draft | ready
+# autofix = false
+
+[branch]
+# enforce_names = true           # <type>/<description>, no claude/... or worktree-... names
+
+[safety]
+# redact = true                  # deny hardcoded secrets; hide secrets in MCP output

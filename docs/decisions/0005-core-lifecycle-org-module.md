@@ -1,6 +1,6 @@
 # ADR 0005: saw is the single-agent project lifecycle; the org is a separate opt-in module in the same repo
 
-- Status: **accepted** (merged to `release/v2.0.0`). Implemented except one item: `saw-org` is still missing from `marketplace.json`. Plan 15 stage 1 fixes that, and this ADR then moves to **completed**.
+- Status: **completed** (merged to `release/v2.0.0`; the last item, the `saw-org` entry in `marketplace.json`, landed in plan 15 stage 1).
 - Date: 2026-11-30
 - Related: [ADR 0001](0001-v2-org-kernel.md), [ADR 0002](0002-subagent-signed-reviews.md), [plan 01](../plans/v2/01-org-kernel.md), [plan 14](../plans/v2/14-efficiency-and-audit-fixes.md)
 

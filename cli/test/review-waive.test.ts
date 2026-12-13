@@ -10,7 +10,7 @@ import { resolve } from "../src/config";
 import { committedRepo } from "./helpers";
 import { guardHook } from "../src/guard";
 import { run } from "../src/main";
-import { stopReviewsFromPrompt, waiveReview, waivedReviews } from "../src/signed-review";
+import { waiveReview, waivedReviews } from "../src/signed-review";
 import { currentTask, endTask, gate, startTask, taskReport, taskStatus } from "../src/task";
 
 let saved: string | undefined;
@@ -78,23 +78,6 @@ test("saw task waive needs a check name and a reason", () => {
   expect(waivedReviews(cwd, currentTask(cwd)!).get("code_review")).toBe("owner said so");
 }, 30_000);
 
-test("a prompt telling saw to stop the reviews waives them for the task and tells the agent to stop and ask", () => {
-  const { cwd, config } = repo();
-  const task = startTask(cwd, "standard", "feature");
-  for (const prompt of ["what does the review cap do?", "don't stop the reviews", "review the diff please"]) {
-    expect(stopReviewsFromPrompt(cwd, prompt)).toBeUndefined();
-  }
-  expect(waivedReviews(cwd, task).size).toBe(0);
-  const out = stopReviewsFromPrompt(cwd, "fuck off with the last review");
-  expect(out).toMatch(/stop every running reviewer/i);
-  expect(out).toMatch(/ask/i);
-  const s = taskStatus(cwd, config, task);
-  expect(s.missing.filter((c) => c.endsWith("_review"))).toEqual([]);
-  expect((s.overridden ?? []).map((o) => o.check)).toContain("code_review");
-  expect(gate(cwd, config, {})?.reason ?? "").not.toMatch(/reviewer/);
-  for (const prompt of ["stop reviewing", "skip the reviews", "no more reviews pls", "STOP THE REVIEW"]) expect(stopReviewsFromPrompt(cwd, prompt)).toBeDefined();
-}, 30_000);
-
 test("saw task waive refuses inside Claude Code or without a terminal, however it is reached", () => {
   const { cwd } = repo();
   const task = startTask(cwd, "trivial", "feature");
@@ -106,14 +89,15 @@ test("saw task waive refuses inside Claude Code or without a terminal, however i
   expect(waivedReviews(cwd, task).size).toBe(0);
 }, 30_000);
 
-test("the guard denies saw task waive to the agent, quoted or not", () => {
+test("the guard denies saw task waive where no approval prompt can show, quoted or not", () => {
   const { cwd, config } = repo();
   startTask(cwd, "trivial", "feature");
-  // A speed bump with a clear message; waiveReview's own check is what holds.
+  // No permission_mode: no ask can reach the owner (plan 15 Part G), so a deny that names the
+  // override. A speed bump with a clear message; waiveReview's own check is what holds.
   for (const command of ["saw task waive code_review --reason x", "bun cli/src/main.ts task waive code_review --reason x", "saw  task   waive security_review --reason=x", "cd . ; saw task waive code_review --reason x", "saw task 'waive' code_review --reason x", 'saw task wa""ive code_review --reason x']) {
     const out = guardHook(config, { tool_name: "Bash", tool_input: { command } }, cwd)?.hookSpecificOutput as { permissionDecision?: string; permissionDecisionReason?: string } | undefined;
     expect(out?.permissionDecision).toBe("deny");
-    expect(out?.permissionDecisionReason).toMatch(/only you/i);
+    expect(out?.permissionDecisionReason).toMatch(/override/i);
   }
   // Nor through the PowerShell tool, which the hook matcher covers too.
   const ps = guardHook(config, { tool_name: "PowerShell", tool_input: { command: "saw task waive code_review --reason x" } }, cwd)?.hookSpecificOutput as { permissionDecision?: string } | undefined;
@@ -122,7 +106,7 @@ test("the guard denies saw task waive to the agent, quoted or not", () => {
   expect(hooks.hooks.PreToolUse[0].matcher.split("|")).toContain("PowerShell");
   // Mentioning the command (a commit message, a search) is fine.
   for (const command of ['git commit -m "feat: add saw task waive"', 'rg "task waive" docs/']) {
-    expect((guardHook(config, { tool_name: "Bash", tool_input: { command } }, cwd)?.hookSpecificOutput as { permissionDecisionReason?: string } | undefined)?.permissionDecisionReason ?? "").not.toMatch(/only you/i);
+    expect((guardHook(config, { tool_name: "Bash", tool_input: { command } }, cwd)?.hookSpecificOutput as { permissionDecisionReason?: string } | undefined)?.permissionDecisionReason ?? "").not.toMatch(/is your override|owner override/i);
   }
   // Writing the waiver file is no way round: a line without the key's signature doesn't count.
 }, 30_000);

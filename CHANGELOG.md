@@ -9,12 +9,24 @@ Release 2.0.0. No date until it ships.
 ### Breaking changes in 2.0.0
 
 - `automation = "auto"` is the default: a prompt opens a task, parallel sessions are allowed, and Trail is on whenever `trail` is on PATH. `automation = "assisted"` keeps the 1.x behaviour; `manual` also stops tasks opening themselves
-- every mode is hard under `auto`: the gate, guard, test-first, budgets, review evidence and Trail block instead of warning
+- softer gates under `auto` (plan 15 Part I): `verify.mode` stays hard; routing, test-first, tokens, style and Trail only nudge. Context saving is enforced: a nudge at 70%, a hold at `context.force_at = 0.9`
 - branch names must be `<type>/<description>` (Conventional Commits types) before a commit or push; the default branch is exempt ([#115](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/115))
 - review checks (code, security, architecture, data, scope, port) pass only on a signed verdict from the reviewer subagent; `saw task record <review> pass` alone no longer counts
 - `verify.max_review_rounds` is 2 and a hard stop; after that the owner decides with `saw task waive` or `saw task reopen` ([#112](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/112))
 - Trail is required: `saw init` builds the index and `saw doctor --fix` repairs it ([#98](https://github.com/sam-ash-cy/sams-agentic-workflow/pull/98))
-- deprecated: `saw review-session`, `saw split` and the implementer agent. `saw migrate` rewrites the old settings (`review_session.*`)
+- removed (plan 15 stage 1): `saw review-session` and `[review_session]`, `saw split`, `saw autopilot` and `[autopilot]` (its queue is `plan.queue`), and `[sessions]`. `saw migrate` backs each file up, unsets them and rewrites `review_session` evidence to `signed`. `saw next`, `plan`, `start` and `roadmap` print a deprecation note; the implementer agent stays deprecated
+- the `guardrail-hook`, `pre-pr-gate`, `context-guard` and `secrets-redactor` mods are part of the core; `trail-nudge`, `context-saver`, `render` and the `engineering` companion are gone. The default mods are `prompt-band`, `dashboard-pane` and `workflow-pane`
+- protected branches by default: `branch.protected = ["<default>", "release/*"]` denies a commit, merge, cherry-pick, rebase or push that lands on one (refspec forms included). `saw branch allow <branch>` lets one through; `pr.required` nudges when commits have no PR
+- the Stop gate no longer repeats itself: a block identical to the last one (same task, missing and failed checks, working-tree contents) lets the agent stop with a one-line status, and a `saw run` in flight (`.saw/running/`) lets it stop quietly. Any edit, check result or review blocks again; commit, push and PR still need Verified
+- no hook re-prompts when nothing changed (`cli/src/hooks/once.ts`, `.saw/hook-seen.json`, cleared after a compact): prompt notes and the stale-task note show once per session and again only when they change; format and failure notes once per file per task; a repeat deny still denies, in one line ("denied again: <rule>"). The guards' state files (`.saw/pr-state.json`, `.saw/running/`, `.saw/stop-block.json`, `.saw/hook-seen.json`) are off limits to tools
+- rm-guard: a bare `cd`, `cd -`, `popd`, `env -C`, a subshell, a missing path that isn't ignored, and a link out of the repo all ask instead of passing; `git checkout <word>` moves the branch only when git knows `<word>` as a branch
+- agents get 40 turns: `review.max_turns` (default 40) sets `maxTurns` in every saw agent file at session start, and each diff reviewer (code, data, port, scope, security) starts from `git diff --stat`, reads only the changed files that bear on its check, and sends a partial verdict rather than none
+- merged-PR guard: `pr.after_merge = "ask"` (`ask`, `deny`, `off`) stops a commit or push on a branch whose PR was merged or closed (state from `gh pr view`, cached 5 minutes). `saw branch fresh <type>/<kebab>` moves the work to a new branch from the updated base, carrying uncommitted changes and the commits made after the merge. A one-line note at session start and on the next prompt, with a retarget hint for a stacked PR; skipped with a note without `gh` or offline
+- owner overrides (`saw task waive|reopen|adopt|stop-reviews`, `saw context continue`, `saw adr unlock`, `saw branch allow`) run from Claude Code under a native permission prompt; text in a prompt never waives a review. `saw task start` refuses to replace an open task without `--force`
+- the style check never blocks or rewrites a reply: an overrun is one line of context on the next turn. `saw migrate` rewrites `style.mode = "hard"` to `"soft"`
+- recursive deletes are judged by target (`safety.rm_rf`): cleanups of untracked paths go through, tracked paths ask, and roots, home, the repo, `.git` and anything outside it are denied. The PowerShell tool gets the same command rules as Bash
+- 2.0.0-beta.5: CI fails a PR into `main` or `release/*` that changes shipped code (`cli/`, `hooks/`, `skills/`, `agents/`, `mods/`, `packages/`) without bumping the root or the changed mod's `plugin.json` version; docs-only PRs pass
+- completed ADRs are locked (`saw adr unlock <n>`); the signing-key guard matches only the saw home, not the project's `.saw/`
 
 ### Features
 

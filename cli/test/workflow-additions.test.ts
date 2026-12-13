@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { layerPaths, resolve } from "../src/config";
-import { docsPluginProblem, run } from "../src/main";
+import { run } from "../src/main";
 import { applyProfile, parseProfiles } from "../src/profiles";
 import { configSuggestions } from "../src/retro";
 import { FEATURE_SKILLS } from "../src/skills";
@@ -30,7 +30,7 @@ test("docs is a required judgement check for feature and foundation work only", 
   expect(taskChecks(c, "trivial", "feature")).not.toContain("docs");
   expect(taskSteps(c, "standard", "feature").join(" ")).toContain("saw task record docs pass");
   expect(taskChecks(config(project("[features]\ndocs_step = false\n")), "standard", "feature")).not.toContain("docs");
-  expect(FEATURE_SKILLS.docs_step).toEqual(["engineering:documentation"]);
+  expect(FEATURE_SKILLS.docs_step).toBeUndefined(); // plan 15 Part I: engineering is gone
 });
 
 // Every combination of the toggles that decide the required checks, against
@@ -62,7 +62,7 @@ test("combination matrix: review and docs toggles x tier x playbook", () => {
 
 test("every profile in the docs parses into the layers it names", () => {
   const byName = Object.fromEntries(PROFILES.map((p) => [p.name, p.blocks.map((b) => b.layer)]));
-  expect(byName).toEqual({ solo: ["local", "project"], team: ["project"], strict: ["project"], autopilot: ["local"] });
+  expect(byName).toEqual({ solo: ["local"], team: ["project"], strict: ["project"] });
 });
 
 test("profile apply merges into a saw init workflow.toml, twice, without redefining a table (B3)", () => {
@@ -94,15 +94,6 @@ test("explain shows each layer, and task adhoc opens a trivial task", () => {
   expect(run(["explain", "no.such.key"], dir)).toBe(1);
   expect(run(["task", "adhoc"], dir)).toBe(0);
   expect(currentTask(dir)?.tier).toBe("trivial");
-});
-
-test("doctor: engineering plugin for the docs step", () => {
-  const c = config(project());
-  const eng = (status: string): string => `  ❯ sams-agentic-workflow@sams-agentic-workflow\n    Status: ✔ enabled\n\n  ❯ engineering@sams-agentic-workflow\n    Status: ${status}\n`;
-  expect(docsPluginProblem(eng("✔ enabled"), c)).toBeUndefined();
-  expect(docsPluginProblem(eng("✘ disabled"), c)).toContain("disabled");
-  expect(docsPluginProblem("  ❯ sams-agentic-workflow@sams-agentic-workflow\n", c)).toContain("not installed");
-  expect(docsPluginProblem("", config(project("[features]\ndocs_step = false\n")))).toBeUndefined();
 });
 
 test("retro suggests settings from evidence, never below the threshold", () => {

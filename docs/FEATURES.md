@@ -44,8 +44,8 @@ saw explain features.tdd
 | Compaction keeps the task: PreCompact prints the task, its step and the open review findings; SessionStart after a compact puts them back; the context nudge asks for `/compact`, not a handoff | on | handoff nudge | `features.compact_nudge` |
 | Merged feature groups: `insights` (retro, metrics, audit), `context` (style_hook, compact_nudge, budgets), `recommend` (also skill_finder) | on | on | `features.insights`, `features.context`, `features.recommend` |
 | Pipeline stages in place of the grilling, task_skills and docs_step toggles | grill, skills, docs | same | `pipeline.stages` |
-| Opt-in mod features (moving out to mods) | off | on | `features.obsidian`, `features.about_me`, `features.advisor` (`brag`, `unslop` already off) |
-| Deprecated, to be removed: `saw split`, `[review_session]` / `saw review-session`, the implementer agent; `saw migrate` names them and session start says so once | warns | warns | `features.implementer`, `review_session.enabled` |
+| Opt-in mod features (moving out to mods) | off | on | `features.obsidian`, `features.about_me` (`brag`, `unslop` and `advisor` off everywhere) |
+| Removed in 2.0: `saw split`, `saw autopilot`, `[review_session]` / `saw review-session`, `[sessions]`, `[autopilot]`; `saw migrate` unsets them (review_session evidence becomes `signed`). Deprecated: the implementer agent, and `saw next`, `plan`, `start` and `roadmap` print a note | removed | removed | `features.implementer` |
 
 ## All features
 
@@ -64,7 +64,7 @@ The **Default** column below is each feature's own default, which is what `autom
 | | Gate: block "done" until checks pass | on | `features.verify_hook` | plugin |
 | | Acceptance criteria: `saw task start --accept "<criterion>"` (repeatable) or `saw task accept add`; each is recorded as `accept:<n>` (a pass needs `--note`), and the task isn't Verified until all pass. Tasks without criteria are unchanged | on | `features.verify_hook` | |
 | | Format after each edit | on (needs `checks.format`) | `features.format_hook` | |
-| | Docs step on feature and foundation tasks | on | `features.docs_step` | `engineering` plugin (installed by bootstrap) |
+| | Docs step on feature and foundation tasks | on | `features.docs_step` | `/docs-setup-or-review` (stage 3); skipped with a note until then |
 | | Living docs: flag blank docs and reference drift at task end; docs step on debug/integration/hardening | on | `features.living_docs` | |
 | | Review evidence required for a review pass | signed under `auto`; off under `assisted` | `verify.require_review_evidence` | |
 | | Verification enforced (hard: no commit, push or PR while the open task isn't Verified or is below its tier floor, or, with no task open, while the tree has changes no Verified task covers; `saw task retier` raises the tier) | hard under `auto`; soft under `assisted` | `features.verify_hook`, `verify.mode`, `routing.trivial_max_files`, `routing.trivial_max_lines`, `routing.critical_paths` | |
@@ -81,12 +81,13 @@ The **Default** column below is each feature's own default, which is what `autom
 | | Feature usage: trigger count per feature and mod, zero counts as candidates to cut, unmeasurable ones listed apart (`saw adoption --features`) | on | | |
 | | Saw on vs off: the eval suite with and without saw's hooks, per-case and total pass rate, tokens and cost (`saw eval --ab`, `.saw/evals-ab.json`) | on | `evals.runs`, `evals.max_token_increase` | |
 | Reviews | Code and security review on standard+ | on | `features.code_review`, `features.security_review` | |
-| | Advisor consult on standard+ (Claude Code's advisor, Opus 5.5 by default) | on | `features.advisor`, `advisor.model` | |
+| | Advisor consult on standard+ (Claude Code's advisor, Opus 5.5 by default) | off | `features.advisor`, `advisor.model` | |
 | | PR description from commits and checks (`saw task pr-body`) | manual | | `gh` |
 | | Review agents (code, security, architecture, UI, research) | on | `[models.roles]`, `[models.phases]` (model + effort per phase and tier) | plugin |
-| | Independent read-only review session per unit (**deprecated**: use the signed reviewer subagents) | off | `[review_session]` | `claude` CLI |
 | | Whole-project auditors on chosen triggers | on | `features.audit`, `[audit]` | auditor skills |
-| Safety | Guard hook: deny-list, push, destructive and deploy approval, no secrets | on | `[safety]` | plugin |
+| Safety | Guard hook: deny-list, push, destructive and deploy approval, no secrets, hardcoded-secret edits and MCP output redaction | on | `[safety]` | plugin |
+| | Recursive deletes judged by target: roots, home, the repo, `.git`, the saw home and anything outside the repo denied; untracked paths and temp allowed; tracked paths ask | target | `safety.rm_rf` | plugin |
+| | Protected branches: no commit, merge or push lands on the default or a release branch; `saw branch allow` lets one through; a PR nudge for commits no PR covers | on | `branch.protected`, `pr.required` | plugin, `gh` |
 | | Autonomy per action (commit, push, PR, deps, sessions, global edits) | propose / ask | `[autonomy]` | plugin |
 | Context and tokens | Token budget per tier (`soft` warns, `hard` stops) | hard under `auto`; soft under `assisted` | `features.budgets`, `[tokens]` | |
 | | `/compact` and handoff nudges | on | `features.compact_nudge`, `[context]` | |
@@ -96,10 +97,8 @@ The **Default** column below is each feature's own default, which is what `autom
 | | Model per agent role | routed | `[models]` | |
 | | Reply tone and word cap, checked on Stop | on | `features.style_hook`, `[style]` | |
 | | Trail code map in task steps (Trail is required; under `auto` the preset also sets `trail.mode = "hard"`: raw grep and cat on source wait for a trail call) | on under auto when `trail` is on PATH / off under assisted | `features.trail` | Trail CLI |
-| Sessions | One session per phase, stage or feature | hard under `auto`; soft under `assisted` | `[sessions]` | |
-| | Worktree per complex task | on | `features.worktrees` | |
+| Sessions | Worktree per complex task | on | `features.worktrees` | |
 | | Split a task across sessions | off | `features.parallel_sessions` | |
-| | `saw split` (**deprecated**: use `saw org run`): a plan's branch headings become parallel worktrees | manual | `branch.base` | |
 | | Implementer agent writes planned units (**deprecated**) | off | `features.implementer` | |
 | UI and launch | unslop UI polish in the design playbook | off | `features.unslop` | unslop skill |
 | | Launch video after feature PRs | off | `features.brag` | brag skill, Hyperframes |
@@ -116,9 +115,7 @@ The **Default** column below is each feature's own default, which is what `autom
 | Release | `saw sanitize` for secrets, paths, emails, names | manual | `[release]` | |
 | | `saw release`: version bump, CHANGELOG from Conventional Commits, annotated tag | manual | `[release]` | |
 | | Release-branch flow: cut on `release/vX.Y.Z` or `hotfix/*`, merge into `main`, then `saw release tag` | off (`main`) | `release.flow` | |
-| Automation | Autopilot: approved queue, one headless session + PR per item | off | `[autopilot]` | `claude` CLI, `gh` |
-| Automation | Autopilot chains: `needs:` dependencies stack on the previous item's branch; `auto_approve_tiers` runs trivial/standard `[proposed]` items | off (`[]`) | `autopilot.auto_approve_tiers` | autopilot |
-| | Planner: `saw plan "<goal>"` writes ADR drafts, a roadmap and validated `[proposed]` queue items | manual | `[plan]` | `claude` CLI |
+| Automation | Planner: `saw plan "<goal>"` writes ADR drafts, a roadmap and validated `[proposed]` queue items (`plan.queue`; deprecated: `/planner-and-orchestrator` replaces it) | manual | `[plan]` | `claude` CLI |
 
 ## Project lifecycle
 
@@ -176,19 +173,14 @@ Work on the board gets picked up by the right role, locally. Code in `packages/o
 
 ## Mods
 
-Add-ons, each its own plugin in this marketplace: `claude plugin install <name>@sams-agentic-workflow`. The bootstrap and `/workflow-setup` install `dashboard-pane` for everyone, and `saw doctor` reports it missing as a problem. The rest are optional.
+Add-ons, each its own plugin in this marketplace: `claude plugin install <name>@sams-agentic-workflow`. The bootstrap and `/workflow-setup` install all three by default, and `saw doctor` reports a missing one.
 
 | Mod | What it does |
 |---|---|
 | `prompt-band` | buttons above the prompt (Improve, Plan first, Review, Ship check, Compact, Handoff) with usage limits |
 | `workflow-pane` | a pane beside the chat: current tier, playbook, verification label and which checks passed or are missing; "no task open" in a saw project with none |
-| `dashboard-pane` | **installed by default.** The settings dashboard in a pane beside the chat (`/dashboard-pane`): switch settings and mods and manage projects; starts its own local server and stops it when the pane closes |
-| `render` | themed rendering of replies: tables, headings, code, mermaid, charts (based on prismantis, MIT) |
-| `secrets-redactor` | hides secrets, emails and IPs in tool output behind placeholders; blocks hardcoded secrets in edits. Only random-looking literals count as secrets, never code (calls, names, member chains); the placeholder note is shown once per session |
-| `context-guard` | warns as context fills; past a limit, holds new prompts until you hand off |
-| `context-saver` | trims long command output (full copy kept), skips repeat reads, steers compaction |
-| `guardrail-hook` | blocks commits on auto-generated branch names and commit messages with AI attribution |
-| `pre-pr-gate` | blocks `gh pr create` until the task's pre-PR skills are recorded |
-| `trail-nudge` | reminds the model of the matching Trail command when it greps or reads source |
+| `dashboard-pane` | the settings dashboard in a pane beside the chat (`/dashboard-pane`): switch settings and mods and manage projects; starts its own local server and stops it when the pane closes |
 
-Ready-made profiles (`saw profile apply solo|team|strict|autopilot`) and goal recipes: [COMMANDS.md](COMMANDS.md#recipes).
+Folded into the core in 2.0: `guardrail-hook` (`branch.enforce_names`), `pre-pr-gate` (`[pre_pr]`), `context-guard` (`context.force_at`) and `secrets-redactor` (`safety.redact`). Dropped: `trail-nudge`, `context-saver` and `render`. `saw migrate --global` turns the old ones off in Claude Code's settings.
+
+Ready-made profiles (`saw profile apply solo|team|strict`) and goal recipes: [COMMANDS.md](COMMANDS.md#recipes).

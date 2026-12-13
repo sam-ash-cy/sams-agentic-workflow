@@ -243,6 +243,34 @@ export function guessType(target: string): { type: string; from: string } | unde
   return undefined;
 }
 
+// Plan 15 Part I: the mechanical checks a fresh workflow.toml gets, from package.json's
+// scripts. Every required one with no command is listed in verify.allow_unconfigured,
+// so a first task isn't Not verified, with the hint to set it up.
+const SCRIPT_CHECKS: [string, string[]][] = [
+  ["test", ["test"]],
+  ["lint", ["lint"]],
+  ["typecheck", ["typecheck", "type-check", "tsc", "check-types"]],
+  ["format", ["format:check", "format", "fmt"]],
+];
+// Required by the standard and critical tiers, and recorded by saw run (not judgement checks).
+const MECHANICAL = ["format", "lint", "typecheck", "test", "e2e", "dep_audit"];
+
+export function detectChecks(target: string): Record<string, string> {
+  let scripts: Record<string, unknown> = {};
+  try {
+    scripts = (JSON.parse(readFileSync(join(target, "package.json"), "utf8")) as { scripts?: Record<string, unknown> }).scripts ?? {};
+  } catch {
+    return {};
+  }
+  const runner = existsSync(join(target, "pnpm-lock.yaml")) ? "pnpm run" : existsSync(join(target, "yarn.lock")) ? "yarn run" : existsSync(join(target, "package-lock.json")) ? "npm run" : "bun run";
+  const out: Record<string, string> = {};
+  for (const [check, names] of SCRIPT_CHECKS) {
+    const name = names.find((n) => typeof scripts[n] === "string");
+    if (name) out[check] = `${runner} ${name}`;
+  }
+  return out;
+}
+
 export interface ProjectSetup {
   report: InitReport;
   // checks.dep_audit added from the lockfiles found.
@@ -265,12 +293,17 @@ export function initProject(target: string, opts: { dryRun?: boolean; force?: bo
   const fresh = report.installed.includes("workflow.toml");
   const path = join(target, "workflow.toml");
   const audit = fresh ? depAuditFor(target) : undefined;
-  if (audit) {
-    report.changed.push(`workflow.toml (checks.dep_audit = "${audit}")`);
-    if (!opts.dryRun) {
-      appendFileSync(path, `\n[checks]\ndep_audit = ${JSON.stringify(audit)}   # from the lockfiles found by saw init\n`);
-      recordInstalled(target, "workflow.toml", readFileSync(path, "utf8"));
-    }
+  const checks = fresh ? detectChecks(target) : {};
+  if (audit) report.changed.push(`workflow.toml (checks.dep_audit = "${audit}")`);
+  for (const [k, v] of Object.entries(checks)) report.changed.push(`workflow.toml (checks.${k} = "${v}")`);
+  const unconfigured = MECHANICAL.filter((c) => !checks[c] && !(c === "dep_audit" && audit));
+  if (fresh && !opts.dryRun) {
+    const lines = Object.entries(checks).map(([k, v]) => `${k} = ${JSON.stringify(v)}   # from package.json's scripts, found by saw init`);
+    if (audit) lines.push(`dep_audit = ${JSON.stringify(audit)}   # from the lockfiles found by saw init`);
+    const block = (lines.length ? `\n[checks]\n${lines.join("\n")}\n` : "") +
+      `\n[verify]\n# No command found for these yet, so they don't hold a task. Run /setup-tests-and-workflows\n# to set them up, then take them out of this list.\nallow_unconfigured = ${JSON.stringify(unconfigured)}\n`;
+    appendFileSync(path, block);
+    recordInstalled(target, "workflow.toml", readFileSync(path, "utf8"));
   }
   const guessed = opts.type === undefined && fresh ? guessType(target) : undefined;
   const chosen = opts.type ?? guessed?.type;

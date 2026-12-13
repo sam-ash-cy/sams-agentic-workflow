@@ -52,11 +52,11 @@ test("pipeline.stages turns the stage toggles on and off", () => {
   expect(resolve(cwd, {}, paths).warnings.join("\n")).toContain("pipeline.stages");
 });
 
-test("under auto the mod features are opt-in; assisted keeps v1's defaults", () => {
+test("under auto the mod features are opt-in; assisted keeps v1's defaults, advisor off everywhere", () => {
   const auto = flat("");
   for (const k of ["obsidian", "brag", "unslop", "about_me", "advisor"]) expect(auto[`features.${k}`]).toBe(false);
   const assisted = flat('automation = "assisted"\n');
-  expect([assisted["features.obsidian"], assisted["features.about_me"], assisted["features.advisor"]]).toEqual([true, true, true]);
+  expect([assisted["features.obsidian"], assisted["features.about_me"], assisted["features.advisor"]]).toEqual([true, true, false]);
 });
 
 test("planMigration folds agreeing members into the group and keeps a split group", () => {
@@ -92,11 +92,13 @@ test("saw migrate rewrites the project file, --dry-run doesn't, and a second run
   expect(migrate(paths, false).every((p) => p.set.length === 0 && p.unset.length === 0)).toBe(true);
 });
 
-test("deprecated settings are named, not rewritten", () => {
+// Plan 15 stage 1: review_session is removed, so migrate rewrites it (evidence to signed).
+test("removed settings are rewritten: review_session evidence becomes signed", () => {
   const { paths } = project('[verify]\nrequire_review_evidence = "review_session"\n[review_session]\nenabled = true\n');
-  const hint = migrationHint(paths)!;
-  expect(hint).toContain("review_session");
-  const [p] = migrate(paths, false);
-  expect(p!.deprecated.length).toBeGreaterThanOrEqual(2);
-  expect(readFileSync(paths.project, "utf8")).toContain("enabled = true");
+  expect(migrationHint(paths)!).toContain("review_session");
+  migrate(paths, false);
+  const text = readFileSync(paths.project, "utf8");
+  expect(text).toContain('require_review_evidence = "signed"');
+  expect(text).not.toContain("review_session");
+  expect(migrationHint(paths)).toBeUndefined();
 });

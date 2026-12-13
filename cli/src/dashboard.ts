@@ -8,7 +8,6 @@ import { statSync } from "node:fs";
 import { join } from "node:path";
 import type { WorkflowEvent } from "./events";
 import type { TaskMetric } from "./metrics";
-import type { RunRecord } from "./autopilot";
 import type { Proposal } from "./retro";
 import { TIERS } from "./task";
 import { adoptionHtml, type Adoption } from "./adoption";
@@ -43,7 +42,7 @@ function byTier(metrics: TaskMetric[], f: (ms: TaskMetric[]) => { value: number;
   });
 }
 
-export const PANELS: Record<string, (ms: TaskMetric[], proposals: Proposal[], runs: RunRecord[]) => Panel> = {
+export const PANELS: Record<string, (ms: TaskMetric[], proposals: Proposal[]) => Panel> = {
   first_pass_rate: (ms) => ({
     title: "First-pass rate",
     hint: "Tasks that reached Verified with no failed check along the way.",
@@ -104,19 +103,10 @@ export const PANELS: Record<string, (ms: TaskMetric[], proposals: Proposal[], ru
       return [{ label: `${p.check} (${after.length} after)`, value: rate(after), text: `${pct(rate(before))} → ${pct(rate(after))}` }];
     }),
   }),
-  autopilot: (_ms, _p, runs) => ({
-    title: "Autopilot",
-    hint: "saw autopilot items by outcome, and usage-limit waits, with their cost.",
-    bars: (["pr", "parked", "waiting"] as const).flatMap((o) => {
-      const rs = runs.filter((r) => r.outcome === o);
-      const usd = rs.reduce((a, r) => a + r.cost_usd, 0);
-      return rs.length ? [{ label: { pr: "finished", parked: "parked", waiting: "limit waits" }[o], value: rs.length, text: `${rs.length} · $${usd.toFixed(2)}` }] : [];
-    }),
-  }),
 };
 
-export function buildPanels(metrics: TaskMetric[], names: string[], proposals: Proposal[] = [], runs: RunRecord[] = []): Panel[] {
-  return names.filter((n) => n in PANELS).map((n) => PANELS[n]!(metrics, proposals, runs));
+export function buildPanels(metrics: TaskMetric[], names: string[], proposals: Proposal[] = []): Panel[] {
+  return names.filter((n) => n in PANELS).map((n) => PANELS[n]!(metrics, proposals));
 }
 
 function panelHtml(p: Panel): string {
@@ -166,7 +156,7 @@ export function dataVersion(cwd: string): string {
 
 // The statistics block: the three KPIs and the panels. The static page and the live
 // dashboard's Statistics tab both render it.
-export function statsHtml(metrics: TaskMetric[], names: string[], proposals: Proposal[] = [], runs: RunRecord[] = [], events: WorkflowEvent[] = [], adoptionReport?: Adoption): string {
+export function statsHtml(metrics: TaskMetric[], names: string[], proposals: Proposal[] = [], events: WorkflowEvent[] = [], adoptionReport?: Adoption): string {
   const verified = metrics.filter((m) => m.label === "Verified").length;
   const kpis = [
     ["Tasks", String(metrics.length)],
@@ -174,7 +164,7 @@ export function statsHtml(metrics: TaskMetric[], names: string[], proposals: Pro
     ["First pass", metrics.length ? pct(metrics.filter((m) => m.first_pass).length / metrics.length) : "–"],
   ];
   return `<div class="kpis">${kpis.map(([k, v]) => `<div class="kpi"><b>${esc(v!)}</b><span>${esc(k!)}</span></div>`).join("")}</div>
-<div class="grid">${buildPanels(metrics, names, proposals, runs).map(panelHtml).join("")}${names.includes("adoption") && adoptionReport ? adoptionHtml(adoptionReport, esc) : ""}${names.includes("events") ? eventsHtml(events) : ""}</div>`;
+<div class="grid">${buildPanels(metrics, names, proposals).map(panelHtml).join("")}${names.includes("adoption") && adoptionReport ? adoptionHtml(adoptionReport, esc) : ""}${names.includes("events") ? eventsHtml(events) : ""}</div>`;
 }
 
 // The palette and the statistics rules, shared by every page this file produces.
@@ -196,21 +186,21 @@ h2{font-size:15px;margin:0}.hint{color:var(--muted);font-size:13px;margin:2px 0 
 @media (max-width:600px){.ev{grid-template-columns:1fr}}
 `;
 
-export function renderHtml(metrics: TaskMetric[], names: string[], proposals: Proposal[] = [], runs: RunRecord[] = [], generated = new Date(), events: WorkflowEvent[] = [], live = false, adoptionReport?: Adoption): string {
+export function renderHtml(metrics: TaskMetric[], names: string[], proposals: Proposal[] = [], generated = new Date(), events: WorkflowEvent[] = [], live = false, adoptionReport?: Adoption): string {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Workflow metrics</title>
 <style>
 ${BASE_CSS}</style></head><body><main>
 <h1>Workflow metrics</h1><p class="sub">${metrics.length} tasks · generated ${esc(generated.toISOString().slice(0, 16).replace("T", " "))} UTC</p>
-${statsHtml(metrics, names, proposals, runs, events, adoptionReport)}
+${statsHtml(metrics, names, proposals, events, adoptionReport)}
 </main>${live ? LIVE_SCRIPT : ""}</body></html>
 `;
 }
 
-export function renderMarkdown(metrics: TaskMetric[], names: string[], proposals: Proposal[] = [], runs: RunRecord[] = []): string {
+export function renderMarkdown(metrics: TaskMetric[], names: string[], proposals: Proposal[] = []): string {
   const out = ["---", "tags: [metrics]", "---", "# Workflow metrics", "", `${metrics.length} tasks.`, ""];
-  for (const p of buildPanels(metrics, names, proposals, runs)) {
+  for (const p of buildPanels(metrics, names, proposals)) {
     out.push(`## ${p.title}`, "", p.hint, "");
     if (!p.bars.length) out.push("No data yet.", "");
     else out.push("| | |", "|---|---|", ...p.bars.map((b) => `| ${b.label} | ${b.text} |`), "");

@@ -2,7 +2,7 @@
 
 Every `saw` command, recipes for common goals, and the ready-made profiles. `saw --help` prints the same command list. Every setting and its default is in [CONFIG.md](CONFIG.md); install is in [INSTALL.md](INSTALL.md); words like tier and gate are in the [glossary](GLOSSARY.md).
 
-Contents: [Setup](#setup) · [Project lifecycle](#project-lifecycle) · [Configuration commands](#configuration-commands) · [Tasks and verification](#tasks-and-verification) · [Reviews](#reviews) · [Metrics and self-improvement](#metrics-and-self-improvement) · [Knowledge and context](#knowledge-and-context) · [Profile and recommendations](#profile-and-recommendations) · [Supply chain and release](#supply-chain-and-release) · [GitHub](#github) · [Planner](#planner) · [Autopilot](#autopilot) · [Hooks](#hooks) · [Scopes](#scopes) · [Optional extras](#optional-extras) · [Recipes](#recipes) · [Profiles](#profiles)
+Contents: [Setup](#setup) · [Project lifecycle](#project-lifecycle) · [Configuration commands](#configuration-commands) · [Tasks and verification](#tasks-and-verification) · [Reviews](#reviews) · [Metrics and self-improvement](#metrics-and-self-improvement) · [Knowledge and context](#knowledge-and-context) · [Profile and recommendations](#profile-and-recommendations) · [Supply chain and release](#supply-chain-and-release) · [GitHub](#github) · [Planner](#planner) · [Hooks](#hooks) · [Scopes](#scopes) · [Optional extras](#optional-extras) · [Recipes](#recipes) · [Profiles](#profiles)
 
 Global flag on every command: `--set key=value` overrides a setting for that call only (repeatable).
 
@@ -123,7 +123,7 @@ Tiers and what they require by default:
 | Tier | For | Required checks (`[verify]`) |
 |---|---|---|
 | trivial | typos, one-liners | `test` |
-| standard | a normal change | `format`, `lint`, `typecheck`, `test`, `code_review`, `security_review`, `docs` |
+| standard | a normal change | `format`, `lint`, `typecheck`, `test`, `code_review`, `security_review`, `advisor` (with `features.advisor`), `docs` |
 | complex | design choices, many files | standard (plus grilling, research, options, ADR, staged plan) |
 | critical | auth, payments, migrations, infra | complex + `e2e`, `dep_audit`, `threat_model`, `rollback_plan` |
 
@@ -142,17 +142,11 @@ saw task end
 
 In v2, reviews are done by reviewer subagents (`code-reviewer`, `security-reviewer`, `scope-reviewer`, `data-reviewer`, `port-reviewer`). The agent launches them; each one's verdict is signed when it finishes, and only a signed verdict passes a review check (`verify.require_review_evidence = "signed"`, the `auto` default). Which reviewers a diff needs, and the review cap: [CONFIG.md](CONFIG.md#automation-v2-defaults).
 
-> **Deprecated:** `saw review-session` and `[review_session]` print a notice and will be removed. Use the reviewer subagents above.
-
-| Command | What it does |
-|---|---|
-| `saw review-session brief` | *Deprecated.* Prints the brief a reviewer session gets. |
-| `saw review-session run [--dry-run]` | *Deprecated.* Starts a fresh read-only Claude session that grills the unit against its plan and audits it (`review_session.mode`). Records a signed result. Needs `review_session.enabled`. |
-| `saw review-session record <file> --unit <kind> --unit-id <name>` | *Deprecated.* Records a review you ran yourself. Doesn't satisfy `require_review_evidence = "review_session"`. |
-
 Other agents in the plugin: `arch-reviewer`, `ui-verifier`, `researcher`, and `implementer` (deprecated). Each runs on the model `models.roles` gives its role; in `routed` mode `saw guard` rewrites a call to one on a different model to the configured model (no deny, no retry), and SessionStart re-syncs the agent files' `model:` so calls start on it. Don't pass `model:` to these agents; set `models.roles.<role>` instead.
 
-*Deprecated:* `verify.require_review_evidence = "review_session"` accepts only a `saw review-session run` that saw started, signed with an HMAC keyed by `~/.saw/review-key` (created on first use, never committed). That stops casual forging from the session, not a determined agent with an unrestricted shell; for a review nobody in the session can touch, run it in CI.
+### Owner overrides
+
+These commands are yours, not the agent's: `saw task waive <check> --reason "<why>"`, `saw task reopen <check>`, `saw task adopt` (take over another session's open task), `saw task stop-reviews --reason "<why>"`, `saw context continue` (past `context.force_at`), `saw adr unlock <n>` (edit a completed ADR in this task) and `saw branch allow <branch>` (one commit, merge or push to a protected branch, within 15 minutes). When the agent runs one as a command of its own, Claude Code asks you to approve it (permission modes `default`, `acceptEdits` and `plan`); in a mode that can't show you the prompt, the guard denies it and you run it in your own terminal. An override chained into another command, quoted, wrapped in another program, or passed in a SendMessage, `start_session` or terminal tool's input is always denied. Text in a prompt never waives anything. `saw sync` adds an `ask` rule for each and never an `allow`.
 
 ## Metrics and self-improvement
 
@@ -218,7 +212,6 @@ When a prompt mentions something a missing catalog entry covers, the UserPromptS
 | `saw deps verify [--strict]` | Licences against `deps.allowed_licences`; `--strict` also fails on unreviewed pins. |
 | `saw deps diff <name> <sha>` | The compare URL to review before moving a pin. |
 | `saw deps pin <name> <sha> --reviewed-by <who>` | Moves a pin and records the reviewer. |
-| `saw split <plan.md> [--dry-run]` | *Deprecated* (use `saw org run`). Splits an approved plan into parallel worktrees: each heading that names a branch in backticks (``## Docs `docs/cost` ``) gets a worktree beside the repo, on that branch off `origin/<branch.base>`, with its section and the plan's shared context in `.saw/brief.md`. Prints the `claude` command to start each session; existing paths are left alone. |
 | `saw release [patch\|minor\|major\|<x.y.z>] [--pre <id>] [--dry-run] [--all] [--allow-branch]` | Maintainers. Bumps the version in `package.json` (the source of truth), `.claude-plugin/plugin.json`, the marketplace entry and every `mods/*/.claude-plugin/plugin.json`; prepends a `CHANGELOG.md` section built from Conventional Commit titles since the last tag (breaking, features, fixes; `--all` adds the rest); commits `chore(release): vX.Y.Z` and makes an annotated tag. With `release.flow = "release-branch"` it doesn't tag; `saw release tag` tags `main` after the merge. With no bump it suggests one from the commits (before 1.0 a breaking change is minor); the first release tags the current version. `--pre beta` makes `-beta.0`, `-beta.1`…; a plain release after that finalises and folds the beta sections in. Refuses on a dirty tree, an existing tag, version drift, or a branch other than `main` (with `release.flow = "release-branch"`: other than `release/vX.Y.Z`, matching the version, or `hotfix/*`) (`--allow-branch` overrides). **Never pushes**: run `git push origin main --follow-tags`. In the release-branch flow, after the merge, `saw release tag` on `main` makes the annotated `vX.Y.Z` tag from its CHANGELOG section (refusing off `main`, on drift, or with no section); pushing the tag runs `.github/workflows/release.yml` verifies on every OS, publishes the GitHub Release and fast-forwards the `beta` (every tag) and `stable` (final releases) branches. |
 | `saw release notes <tag>` / `saw release verify <tag>` | One version's changelog section; check a tag matches every manifest. Used by the release workflow. |
 | `saw sanitize [--history]` | Secrets, home paths, emails and your names (git user, OS user, `release.names`) in files a push would publish; `--history` scans every commit. Allow a line with `saw-sanitize: allow`, or list literals in `.sanitize-allow`. |
@@ -239,12 +232,13 @@ Rulesets for `main` and `release/**` are in `.github/rulesets/`: import them in 
 |---|---|
 | `saw repo plan [--repo o/n]` | The diff between `[repo]` and the live GitHub settings. |
 | `saw repo apply [--repo o/n] --yes` | Applies it and re-reads to verify. Needs `repo.enabled`. Never changes visibility or deletes anything. |
+| `saw branch fresh <type>/<kebab>` | After this branch's PR merged or closed (`pr.after_merge`): fetches the base, creates the new branch from `origin/<base>`, cherry-picks the commits made after the PR's last head, carries uncommitted changes across, and prints the push and PR step. Stops with the stash id if anything conflicts. |
 
 ## Planner
 
 | Command | What it does |
 |---|---|
-| `saw plan "<goal>"` | One headless `claude -p` planning session (brief: `prompts/plan.md`, cap `plan.max_usd`). It writes ADR drafts to `docs/decisions/NNNN-title.md` (`status: proposed`), writes or updates `docs/plans/roadmap.md` and appends `[proposed]` items to `autopilot.queue`. |
+| `saw plan "<goal>"` | One headless `claude -p` planning session (brief: `prompts/plan.md`, cap `plan.max_usd`). It writes ADR drafts to `docs/decisions/NNNN-title.md` (`status: proposed`), writes or updates `docs/plans/roadmap.md` and appends `[proposed]` items to `plan.queue`. *Deprecated:* plan 15 replaces it with the lifecycle skills. |
 | `saw plan "<goal>" --dry-run` | Prints the brief and the command it would run; spawns nothing. |
 
 Queue items use the shared format (sub-lines optional for finished items):
@@ -257,46 +251,24 @@ Queue items use the shared format (sub-lines optional for finished items):
   - adr: docs/decisions/0007-csv-export.md
 ```
 
-The session may only read and edit files under `docs/` (plus the queue file): `--allowedTools` lists reading tools and `docs/**` edits, and the shell, commits, pushes and `gh` are denied. Afterwards `saw plan` sets back to `[proposed]` every `[approved]` item that wasn't approved, word for word with the same sub-lines, before the run (at any indentation, as autopilot reads them). It then checks the queue for duplicate slugs, unknown slugs in `needs`, dependency cycles, a missing or unknown tier, items with no `accept` line and `adr` files that don't exist, and flags any new uncommitted change outside `docs/`. It prints each problem and exits non-zero if there are any. Approve items yourself, then run `saw autopilot`.
-
-## Autopilot
-
-| Command | What it does |
-|---|---|
-| `saw autopilot status` | What's next, what's done, what would stop it. |
-| `saw autopilot [--dry-run] [--once]` | Works through `[approved]` items in `autopilot.queue`: one headless `claude -p` session, branch `autopilot/<slug>` and PR each. `--once`: one item. |
-| `saw autopilot --install-schedule` | Prints the Task Scheduler / cron line (doesn't register it). |
-
-The queue is a Markdown list you own; only `approved` items run:
-
-```markdown
-- [approved] csv-export: CSV export on the reports page
-- [proposed] audit-log: waits for you
-- [approved] csv-import: CSV import, after the export
-  - tier: standard
-  - needs: csv-export
-  - accept: a 10k-row file imports in under 5s
-  - adr: docs/decisions/0007-csv.md
-```
-
-Optional indented sub-lines: `tier`, `needs` (comma list), `accept` (repeatable) and `adr`. An item runs only after every `needs` item finished with a PR; one whose dependency was parked, is missing or isn't approved is skipped (not a failure), and a dependency cycle stops the run. When a dependency's `autopilot/<slug>` branch isn't merged into the base branch yet, the item is cut from that branch (the most recent one if several) and its PR targets it; the chosen base is saved in `.saw/autopilot.json` so a resume uses the same one. `status` and `--dry-run` print the order, each item's base branch and why any item is skipped.
-
-The runner never approves items, edits the queue, merges, pushes to the base branch or deploys. It pushes an item's branch and opens its PR only when `autonomy.actions.open_pr`, `autonomy.actions.push` and `safety.push` are all `allow`. It stops on an empty queue, `max_total_usd` spent, `max_failures` in a row, a weakened `[safety]` setting (other than `safety.push`), or a `.saw/STOP` file. On a usage limit it saves state to `.saw/autopilot.json`, waits (up to `max_wait`) and resumes. Check your Claude plan's terms before running it unattended; API billing with the USD caps is the predictable option.
+The session may only read and edit files under `docs/` (plus the queue file): `--allowedTools` lists reading tools and `docs/**` edits, and the shell, commits, pushes and `gh` are denied. Afterwards `saw plan` sets back to `[proposed]` every `[approved]` item that wasn't approved, word for word with the same sub-lines, before the run (at any indentation). It then checks the queue for duplicate slugs, unknown slugs in `needs`, dependency cycles, a missing or unknown tier, items with no `accept` line and `adr` files that don't exist, and flags any new uncommitted change outside `docs/`. It prints each problem and exits non-zero if there are any. Approve items yourself.
 
 ## Hooks
 
-Claude Code runs these from the plugin's `hooks/hooks.json`; you don't call them yourself. `saw doctor --hooks` runs each once and prints its time in ms. The guard answers plain `Read`, `Grep` and `Glob` calls before loading the CLI; calls that name `.env*`, `.saw` or the signing key take the full guard.
+Claude Code runs these from the plugin's `hooks/hooks.json`; you don't call them yourself. `saw doctor --hooks` runs each once and prints its time in ms. The guard answers plain `Read`, `Grep` and `Glob` calls before loading the CLI; calls that name `.env*`, the saw home or the signing key take the full guard. Recursive deletes are judged by their target (`safety.rm_rf`); a shell command that goes into, lists or reads the saw home (`~/.saw`, `$SAW_HOME`) asks you first, and a path to the signing key or a wildcard there is denied. The PowerShell tool gets the same command rules as Bash.
 
 | Command | Event | What it does |
 |---|---|---|
-| `saw guard` | PreToolUse | Enforces `[safety]` and `[autonomy]` on shell commands and edits, and `models.roles` on saw agent calls. |
+| `saw guard` | PreToolUse | Enforces `[safety]` and `[autonomy]` on shell commands and edits, and `models.roles` on saw agent calls. Asks you to approve an [owner override](#owner-overrides); denies an override carried in another tool's input. Denies an edit to a completed ADR (`saw adr unlock`), an edit that hardcodes a secret (`safety.redact`), a commit, merge or push that lands on a protected branch (`branch.protected`, `saw branch allow`), `gh pr create` until the `[pre_pr]` skills ran, and, past `context.force_at`, edits and shell work until you compact or run `saw context continue`. Swaps redaction placeholders back before a tool runs. Every deny names its override. |
 | `saw gate` | Stop | Blocks "done" until the tier's checks pass; blocks once if files changed with no task open. |
-| `saw context` | UserPromptSubmit | `/compact` and handoff nudges, token-budget warnings, a router reminder when no task is open, MCP/skill suggestions. |
+| `saw context` | UserPromptSubmit | Starts the `context.force_at` hold; `/compact` and handoff nudges, token-budget warnings, a router reminder when no task is open, MCP/skill suggestions. |
 | `saw format-hook` | PostToolUse | Runs `checks.format` after each edit. |
-| `saw session-hook` | PreToolUse | One session per unit (`[sessions]`); blocks `gh pr create` until a review session is recorded when `[review_session]` is on. |
+| `saw session-hook` | PostToolUse | Stamps the open task with the session that ran `saw task start`, `adhoc` or `adopt`. Never blocks. |
+| `saw redact-hook` | PostToolUse | With `safety.redact` on: replaces secrets in MCP tool output with `«SECRET_n»` placeholders (kept per session in `~/.saw/redact/`); for built-in tools, whose output a hook can't rewrite, warns the model instead. |
 | `saw failure-hook` | PostToolUseFailure | Logs failed tool calls to the event log; on a Figma MCP limit, points the agent at the browser. |
 | `saw session-start` | SessionStart | Warns when the session's model isn't `models.roles.plan`; adds the about-me profile to the context. After a compact (`source: "compact"`) it puts the open task's state back: tier, playbook, phase, plan, checks still to run, reviewers to call, open findings. At startup it says once when a settings file uses old or deprecated keys (`saw migrate`). |
 | `saw pre-compact` | PreCompact | Prints what the compaction summary must keep: the open task, its step and the open review findings (from failing signed verdicts). Silent with no task open; never blocks. |
+| `saw subagent-start` | SubagentStart | Gives a reviewer subagent its brief and the task's state. |
 | `saw subagent-hook` | SubagentStop | Reads the subagent's transcript for Edit/Write/MultiEdit/NotebookEdit targets in this repo: logs `subagent.edits` against the open task, or with no task open arms the same untasked-edit Stop check a main-session edit does. Never blocks. |
 | `saw style-check` | Stop | Warns (`soft`) or asks for a rewrite (`hard`) when a reply is over the word cap. |
 
@@ -357,27 +329,13 @@ agent-browser install
 | `compactAtPct` | `50` | Context fill at which the Compact button appears |
 | `budgetUsd` | `0` | Per-task budget: a toast at 80% and once past it, and the cost turns yellow then red. `0` shows the cost without warnings |
 
-### Mod: secrets-redactor
+### Secret redaction (core)
 
-`mods/secrets-redactor/` is a Claude Code mod that keeps secrets out of the model's context. Load it with `claude --plugin-dir mods/secrets-redactor`.
-
-- **Redact.** Tool output is scanned for secrets, email addresses and IPv4 addresses. Each value is replaced with a placeholder such as `«SECRET_1»`, `«EMAIL_2»` or `«IP_3»`. The same value keeps the same placeholder for the whole session. Secrets covered: AWS, GitHub, Anthropic, OpenAI, Stripe and Slack keys and tokens, JWTs, private key blocks, passwords in connection strings, and random-looking `KEY=` / `token:` values. The placeholder map lives only in session state. The mod never logs it or writes it to disk.
-- **Restore.** Placeholders in a tool call's input are swapped back for the real values before the tool runs, so commands and edits still work.
-- **Guard.** A Write, Edit or MultiEdit that would hardcode a new secret is denied, and the model is told to use an environment variable and an `.env.example` placeholder instead. `.env` files are exempt. Every hit shows a toast. The note about placeholders is added to the model's context once per session, on the first result where something was hidden; results with nothing hidden get no note.
-- **False positives.** Git SHAs, hex digests, UUIDs, version numbers, loopback addresses, paths and plain words are left alone. A `KEY=` value has to be a random-looking literal (mixed character classes and high entropy) before it counts. Code is never a secret: calls (`randomBytes(32)`), generics and indexes (`Record<string, string>`), member chains (`config.apiKey`) and names made of words (`computeCacheKey`, `ANTHROPIC_API_KEY`) are left alone, in tool output and in the edit guard. A variable whose name contains "key" or "token" only matters when its value is such a literal.
-
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `secrets` / `emails` / `ips` | `true` | Turn each category on or off |
-| `allowlist` | example.com, noreply, `git@` | Comma-separated regexes. A value matching any of them is never redacted |
-| `onSecret` | `redact` | `redact` hides secrets. `warn` flags them without hiding. `stop` hides them, then blocks tool calls and holds prompts until you send `!secrets-ok` (optionally followed by your prompt) |
-| `blockHardcoded` | `true` | Deny edits that hardcode a secret |
-
-An errored tool result is redacted too, and comes back to the model as a refusal. In `stop` mode, only a secret not seen earlier in the session halts work. Limitation: a placeholder restored into a tool call's input becomes the real value in the input the tool runs with, so the session transcript may store it there.
+`safety.redact` (on by default) replaces the `secrets-redactor` mod. MCP tool output has secrets (AWS, GitHub, Anthropic, OpenAI, Stripe and Slack keys, JWTs, private key blocks, passwords in connection strings, random-looking `KEY=` values) replaced with `«SECRET_n»`; the guard swaps placeholders back before a tool call runs. A Write or Edit that would hardcode a new secret is denied (`.env` files are exempt; use an environment variable and an `.env.example` placeholder). Built-in tool output (Bash, Read, Grep) can't be rewritten by a hook, so there the model gets a warning instead. Emails and IP addresses are no longer redacted.
 
 ## Recipes
 
-Mix freely. Anything that loosens a guardrail goes in `--scope local` or `--scope global`. Afterwards run `saw doctor`, and `saw sync` if you changed features or models. The four whole [profiles](#profiles) (`saw profile apply`) cover faster solo work, teams, maximum safety and automation.
+Mix freely. Anything that loosens a guardrail goes in `--scope local` or `--scope global`. Afterwards run `saw doctor`, and `saw sync` if you changed features or models. The three whole [profiles](#profiles) (`saw profile apply`) cover faster solo work, teams and maximum safety.
 
 **Everyday** (a new project, sensible defaults):
 
@@ -412,7 +370,6 @@ saw config set tokens.mode hard
 saw config set style.max_words 150 --scope global
 saw config set features.trail true --scope local       # already on under automation = "auto" when trail is on PATH
 saw config set models.roles.implement mid
-saw config set sessions.mode hard
 saw sync
 ```
 
@@ -424,26 +381,22 @@ Check the effect after a few tasks with `saw dashboard` (tokens per task by tier
 saw config set autonomy.level suggest
 saw config set tokens.mode hard
 saw config set routing.always_grill '["standard","complex","critical"]'
-saw config set review_session.enabled true
-saw config set verify.require_review_evidence review_session
-saw config set sessions.mode hard
+saw config set verify.require_review_evidence signed
 saw config set safety.deny '["rm -rf","git push --force","git push -f","curl | sh","terraform destroy","kubectl delete"]'
 ```
 
 **Stronger verification:**
 
 ```bash
-saw config set verify.require_review_evidence agent
-saw config set review_session.enabled true
+saw config set verify.require_review_evidence signed
 saw config set models.roles.review strong
 saw config set checks.e2e "bunx playwright test"
 saw config set verify.standard.run '["format","lint","typecheck","test","e2e","code_review","security_review","docs"]'
 ```
 
-**Team**, or `saw profile apply team`: commit `workflow.toml` with review sessions and `[repo]`; each developer loosens `commit` in their own `workflow.local.toml`.
+**Team**, or `saw profile apply team`: commit `workflow.toml` with signed reviews and `[repo]`; each developer loosens `commit` in their own `workflow.local.toml`.
 
 ```bash
-saw config set review_session.enabled true
 saw config set repo.enabled true
 saw repo plan
 saw init --agents codex,cursor,gemini
@@ -459,22 +412,8 @@ Keep shared rules in `AGENTS.md` (every agent reads it) and Claude-only notes in
 saw config set features.worktrees true
 saw config set features.parallel_sessions true --scope local
 saw config set autonomy.actions.spawn_sessions ask --scope local
-saw config set review_session.enabled true
-saw config set review_session.mode both
 saw sync
 ```
-
-**Automated tasks**, or `saw profile apply autopilot`:
-
-```bash
-saw config set autopilot.enabled true --scope local
-saw config set autonomy.actions.commit allow --scope local   # headless sessions can't answer "ask"
-saw config set checks.format "bunx prettier --write ." --scope local
-saw autopilot status
-saw autopilot --once
-```
-
-To let it push branches and open PRs, also set `safety.push`, `autonomy.actions.push` and `autonomy.actions.open_pr` to `allow` with `--scope local`.
 
 **UI and design** (install the skills first, see [Optional extras](#optional-extras)):
 
@@ -525,19 +464,9 @@ tone = "normal"
 max_words = 200
 ```
 
-`workflow.toml` (committed):
-
-```toml
-[review_session]
-enabled = false          # turn on for bigger features
-
-[sessions]
-mode = "soft"
-```
-
 ## Team: a shared repo with PR review
 
-Defaults that keep the team's history clean: the agent asks before committing, never pushes, and every unit gets an independent review before its PR.
+Defaults that keep the team's history clean: the agent asks before committing, never pushes, and every task's reviews are signed by a reviewer subagent before its PR.
 
 `workflow.toml` (committed):
 
@@ -552,13 +481,8 @@ open_pr = "ask"
 add_dependency = "ask"
 spawn_sessions = "ask"
 
-[review_session]
-enabled = true
-when = ["feature", "phase", "stage"]
-
-[sessions]
-mode = "soft"
-new_per = ["phase", "stage", "feature"]
+[verify]
+require_review_evidence = "signed"
 
 [repo]
 enabled = true           # then: saw repo plan, saw repo apply --yes
@@ -604,41 +528,8 @@ mode = "hard"
 require_review_evidence = "signed"   # only a reviewer subagent's signed verdict passes a review
 mode = "hard"                        # no commit, push or PR until the task is Verified
 
-[sessions]
-mode = "hard"
-
 [safety]
 deny = ["rm -rf", "git push --force", "git push -f", "curl | sh", "terraform destroy", "kubectl delete"]
 ```
 
 Add to `[checks]` and `[verify]` whatever your compliance needs (e2e, `dep_audit`, a licence scan).
-
-## Autopilot: an approved queue, unattended
-
-For working through planned items overnight. Starts from Solo or Team; never merges whatever you set.
-
-`workflow.local.toml` (yours: it spends your money):
-
-```toml
-[autopilot]
-enabled = true
-queue = "docs/plans/queue.md"
-per_item_usd = 5
-max_total_usd = 30
-max_failures = 2
-max_wait = "6h"
-resume_on_limit = true
-auto_approve_tiers = ["trivial", "standard"]   # [proposed] items with these tiers run unapproved
-
-[autonomy.actions]
-commit = "allow"         # headless sessions can't answer an "ask"
-# To have the runner push each finished item's branch and open its PR, also
-# uncomment these and safety.push below. Otherwise finished branches wait for you.
-# open_pr = "allow"
-# push = "allow"
-
-[safety]
-# push = "allow"
-```
-
-Then `saw autopilot status`, and `saw autopilot --once` for a first run you watch.

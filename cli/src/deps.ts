@@ -58,7 +58,6 @@ export function pin(path: string, name: string, sha: string, reviewer: string, t
 // it, and session-start says which and how to fix it.
 export const COMPANIONS: Record<string, string[]> = {
   "mattpocock-skills": ["grilling", "tdd"],
-  engineering: ["docs_step"],
 };
 
 // The desktop app syncs plugins to <config>/plugins/synced/<account_org>/<uuid>/,

@@ -75,7 +75,8 @@ test("reclassify changes tier and playbook once per task", () => {
 });
 
 test("write-shaped Bash with no task open opens a provisional task (routing.mode hard)", () => {
-  const { cwd, config } = project();
+  // Plan 15 Part I: routing.mode is soft under auto now; the owner sets it hard.
+  const { cwd, config } = project('[routing]\nmode = "hard"\n');
   for (const cmd of ["ls -la", "bun run test 2>&1", "git status --short", 'echo "a > b"', "grep -rn x cli 2>/dev/null", "git diff | head"]) {
     expect(routingBash(config, cmd, cwd)).toBeUndefined();
   }
@@ -150,8 +151,8 @@ test("D31: branch.fast_forward is on under auto, off under assisted", () => {
 const READY = { installed: true, graftOnly: false, indexed: true, fresh: true };
 
 test("9.3: the setup line names the fix for missing, unindexed and stale; nothing when ready", () => {
-  const { config } = project();
-  expect(flatten(config)["trail.mode"]).toBe("hard");
+  expect(flatten(project().config)["trail.mode"]).toBe("soft"); // plan 15 Part I: a nudge by default
+  const { config } = project('[trail]\nmode = "hard"\n');
   const missing = trailSetupLine(config, { installed: false, graftOnly: true, indexed: false });
   expect(missing).toContain("bun add -g @trailhq/trail-code");
   expect(missing).toContain("graft is installed");
@@ -159,12 +160,12 @@ test("9.3: the setup line names the fix for missing, unindexed and stale; nothin
   expect(trailSetupLine(config, { ...READY, indexed: false, fresh: undefined })).toContain("trail init --agents claude");
   expect(trailSetupLine(config, { ...READY, fresh: false })).toContain("trail build");
   expect(trailSetupLine(config, READY)).toBeUndefined();
-  // Assisted (trail.mode soft): never nags.
+  // Soft (the default): never nags.
   expect(trailSetupLine(project("", "assisted").config, { installed: false, graftOnly: false, indexed: false })).toBeUndefined();
 });
 
 test("9.4: hard mode is soft until trail is installed and its index is fresh", () => {
-  const { cwd, config } = project('[features]\ntrail = true\n');
+  const { cwd, config } = project('[features]\ntrail = true\n[trail]\nmode = "hard"\n');
   startTask(cwd, "standard", "feature");
   const rg = { tool_name: "Bash", tool_input: { command: "rg tierFloor" } };
   // No state seen yet, missing, unindexed, stale, or unknown freshness: grep is allowed.
@@ -180,7 +181,7 @@ test("9.4: hard mode is soft until trail is installed and its index is fresh", (
 });
 
 test("D32: raw grep on source is denied until a trail call has run in the task", () => {
-  const { cwd, config } = project('[features]\ntrail = true\n');
+  const { cwd, config } = project('[features]\ntrail = true\n[trail]\nmode = "hard"\n');
   saveTrailState(cwd, READY);
   startTask(cwd, "standard", "feature");
   for (const cmd of ["grep -rn tierFloor cli/src", "rg tierFloor", "cat cli/src/task.ts", "sed -n 1,40p cli/src/task.ts", "head -50 src/app.py"]) {

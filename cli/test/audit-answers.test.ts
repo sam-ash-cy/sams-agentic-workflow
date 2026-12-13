@@ -191,7 +191,7 @@ test("features.brag adds an optional launch-video step to feature and foundation
 });
 
 test("features.docs_step (on by default) adds the Diataxis docs step to feature and foundation", () => {
-  expect(taskSteps(config(), "standard", "feature").join(" ")).toContain("docs step: engineering:documentation");
+  expect(taskSteps(config(), "standard", "feature").join(" ")).toContain("docs step: write the docs in the Diataxis split");
   expect(taskSteps(config(), "complex", "foundation").join(" ")).toContain("writing-for-agents");
   expect(taskSteps(config(), "standard", "debug").join(" ")).not.toContain("docs step");
   expect(taskSteps(config("[features]\ndocs_step = false\n"), "standard", "feature").join(" ")).not.toContain("docs step");
